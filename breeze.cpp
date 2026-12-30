@@ -680,7 +680,7 @@ static bool stepDock(double t, float dt) {
 }
 
 // --- Genie: Windows tegner striper av det levende vinduet, uten kopi i minnet --
-static struct { bool on; HWND w, host; HTHUMBNAIL th[STRIPS]; SIZE src; GenieGeo g; float tt, to; bool restored; double t0; bool moved, zoomed; POINT home; int park; bool sent; double calm; GenieStrip was[STRIPS]; BYTE op; } G;  // moved: a new window waits below the screen
+static struct { bool on; HWND w, host; HTHUMBNAIL th[STRIPS]; SIZE src; GenieGeo g; float tt, to; bool restored; double t0; bool moved, zoomed; POINT home; int park; bool sent; double calm, there; GenieStrip was[STRIPS]; BYTE op; } G;  // moved: a new window waits below the screen
 
 static void notFull(HWND h) { SetPropW(h, L"NonRudeHWND", (HANDLE)1); }  // tells Windows this is not a full-screen app
 static void genieHome() {  // put a new window back where it opened, unless the app has moved it itself in the meantime
@@ -773,7 +773,7 @@ static bool genieStart(HWND h, bool rising, Item* fresh = 0) {  // fresh: a wind
     if (FAILED(DwmQueryThumbnailSourceSize(G.th[0], &G.src)) || G.src.cx < 40 || G.src.cy < 40) { genieEnd(); return false; }
     G.g = GenieGeo{(float)r.left - x0, (float)r.top - y0, W, H, dx - x0, dy - y0, neck};
     G.tt = rising ? 1.f : 0.f; G.to = rising ? 0.f : 1.f;
-    G.restored = G.sent = false; G.calm = 0; G.on = true;
+    G.restored = G.sent = false; G.calm = G.there = 0; G.on = true;
     genieDraw();
     SetWindowPos(G.host, hGlass, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     if (!rising && !IsIconic(h)) { DwmFlush(); ShowWindowAsync(h, SW_MINIMIZE); }
@@ -783,8 +783,11 @@ static void genieStep(double t, float dt) {
     if (!IsWindow(G.w)) { genieEnd(); return; }
     if (G.restored) {  // vent til det ekte vinduet er tegnet før stripene fjernes
         // The strips stay until the app has drawn itself, and then fade away over the real window, so nothing jumps.
-        DWORD_PTR x;
-        if (!G.calm && ((!IsIconic(G.w) && t - G.t0 > .06 && SendMessageTimeoutW(G.w, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 4, &x)) || t - G.t0 > .6)) G.calm = t;
+        // The app moves its window itself, when it gets to it, so check that it has arrived and give it a few frames on the screen first.
+        DWORD_PTR x; RECT r;
+        bool here = !IsIconic(G.w) && GetWindowRect(G.w, &r) && !(G.park && r.top == G.park);
+        if (!here) G.there = 0; else if (!G.there) G.there = t;
+        if (!G.calm && ((here && t - G.there > .08 && SendMessageTimeoutW(G.w, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 4, &x)) || t - G.t0 > 1)) G.calm = t;
         if (G.calm) { genieDraw(); if (t - G.calm > .1) genieEnd(); }
         return;
     }
