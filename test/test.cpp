@@ -27,6 +27,26 @@ int main(int, char** v) {
     }
     GenieStrip a = genieStrip(g, 0, N, 0), z = genieStrip(g, N - 1, N, 0), e = genieStrip(g, 0, N, 1);
     OK(a.l == 60 && a.t == 40 && a.r == 860 && z.b == 540); OK(e.t == 660 && e.b == 660);
+    {   // the light edge: nothing inside or outside the shape, the same left and right, brighter at the top
+        static uint32_t px[200 * 60]; Canvas c = {px, 200, 60}; int lit = 0;
+        rimRound(c, 10, 6, 190, 54, 18, 1.5f, 0xffffff, .8f, .2f);
+        for (int y = 0; y < 60; y++) for (int x = 0; x < 200; x++) {
+            uint32_t p = px[y * 200 + x]; lit += p != 0; OK(p == px[y * 200 + 199 - x]);
+            if (x < 9 || x > 190 || y < 5 || y > 54) OK(!p);
+            if (x > 30 && x < 170 && y > 8 && y < 51) OK(!p);
+            if (y > 25 && y < 35 && x > 13 && x < 186) OK(!p);
+        }
+        OK(lit > 400 && lit < 1400); OK((px[6 * 200 + 100] >> 24) > 180 && (px[53 * 200 + 100] >> 24) < 70); OK(!px[6 * 200 + 11] && px[30 * 200 + 10]);
+    }
+    {   // the list of pins: two whole entries and the end mark, then damaged ones
+        uint8_t p[] = {0, 8,0,0,0, 6,0,'a','b','c','d', 0,0,   0, 10,0,0,0, 4,0,1,2, 4,0,3,4, 0,0,   0xff};
+        int n = sizeof p, at = 0, pos = 0;
+        OK(nextPin(p, n, at, pos) && pos == 5 && at == 13); OK(nextPin(p, n, at, pos) && pos == 18 && at == 28); OK(!nextPin(p, n, at, pos));
+        for (int cut = 0; cut < n; cut++) { at = 0; int k = 0; while (nextPin(p, cut, at, pos)) k++; OK(k == (cut >= 28) + (cut >= 13)); }  // cut short
+        srand(1); for (int i = 0; i < 200000; i++) { uint8_t q[29]; memcpy(q, p, n); for (int j = 0; j < 3; j++) q[rand() % n] = (uint8_t)rand(); at = 0; int k = 0; while (nextPin(q, n, at, pos)) { OK(pos >= 5 && at <= n && at > pos); k++; } OK(k <= 4); }
+        const wchar_t* up = L"C:\\Users\\a\\AppData\\Local\\Discord\\Update.exe";
+        OK(inFolderOf(L"c:\\users\\A\\appdata\\local\\discord\\app-1.0\\Discord.exe", up)); OK(!inFolderOf(L"C:\\Users\\a\\AppData\\Local\\DiscordX\\a.exe", up)); OK(!inFolderOf(L"C:\\x.exe", L"C:\\y.exe")); OK(!inFolderOf(L"", up));
+    }
     {   // smaller by averaging: one color stays the same, and half black and half white becomes gray
         static uint32_t big[48 * 48], sm[26 * 26];
         for (auto& p : big) p = 0x80402010;

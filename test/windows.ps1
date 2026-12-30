@@ -137,7 +137,7 @@ Finish
 if ($env:PART -eq 'all') {
 & { Start-Process notepad; Start-Process explorer 'C:\Windows'; Start-Sleep 5 }  # Notepad is closed again below, so it opens quickly later
 Say '--- everything on'
-Settings ($calm + @{ spotlight = 1; glow = 1; dockopen = 1; dockopentime = 600; switcher = 1 })
+Settings ($calm + @{ spotlight = 1; glow = 1; dockopen = 1; dockopentime = 600; switcher = 1; corners = 18 })
 foreach ($h in Notes) { [W]::PostMessage($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }; Start-Sleep 1
 $ex = [W]::Visible('CabinetWClass'); if ($ex.Count) { [W]::MoveWindow($ex[0], 500, 160, 800, 500, $true) | Out-Null }
 [W]::ShowWindow($ex[0], 6) | Out-Null; Start-Sleep 1; $plain = Light (Pixel 60 500); [W]::ShowWindow($ex[0], 9) | Out-Null; Start-Sleep 1

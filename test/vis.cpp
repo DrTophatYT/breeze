@@ -59,7 +59,7 @@ int main(int, char** v) {
     u.light = true; shot("hjem-lys"); u.light = false;
     OK(click(u, H_SWITCH, GENIE) == GENIE && C(GENIE));
     OK(uiDown(u, 200, 200) == UI_REDRAW && u.page == 1); paint(u); shot("ikoner");
-    for (int i = 0; i < u.n; i++) if (u.hit[i].t == H_SLIDER && u.hit[i].id == MAG) { Hit h = u.hit[i]; OK(uiDown(u, h.x + h.w - 1, h.y + 5) == MAG && C(MAG) == 220); OK(uiMove(u, 0, 0) == MAG && C(MAG) == 100); u.drag = -1; }
+    for (int i = 0; i < u.n; i++) if (u.hit[i].t == H_SLIDER && u.hit[i].id == MAG) { Hit h = u.hit[i]; OK(uiDown(u, h.x + h.w - 1, h.y + 5) == MAG && C(MAG) == 260); OK(uiMove(u, 0, 0) == MAG && C(MAG) == 100); u.drag = -1; }
     OK(click(u, H_SEG, CURVE, 2) == CURVE && C(CURVE) == 2);
     OK(click(u, H_RESET, 0) == UI_ALL && C(MAG) == 150 && C(CURVE) == 0);
     OK(click(u, H_BACK, 0) == UI_REDRAW && u.page == 0);
