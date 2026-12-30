@@ -8,6 +8,7 @@ public static class W {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
@@ -146,7 +147,12 @@ Start-Sleep 1; [W]::SetForegroundWindow($ex[0]) | Out-Null; Start-Sleep 1; Shot 
 $dim = Light (Pixel 60 500); $u = Under 60 500; Say "wallpaper brightness $plain, with Spotlight $dim. Under the pointer there: $u"
 Check ($dim -lt $plain * .8) 'Spotlight dims the wallpaper'
 Check ($u -notlike 'Breeze*') 'clicks go through the dimming'
-Click (IconX 1) $barY; $seen = $true; $f = @(); for ($k = 0; $k -lt 60; $k++) { $seen = $seen -and [W]::IsWindowVisible($dock); Start-Sleep -m 15 }; Check $seen 'the dock stays while the window grows'; foreach ($h in Notes) { [W]::PostMessage($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }; Start-Sleep 1; Click (IconX 1) $barY; Burst 'open' 14 10; Start-Sleep 2; Shot 'opened'
+Click (IconX 1) $barY; $seen = $true; $f = @(); for ($k = 0; $k -lt 60; $k++) { $seen = $seen -and [W]::IsWindowVisible($dock); Start-Sleep -m 15 }; Check $seen 'the dock stays while the window grows'; foreach ($h in Notes) { [W]::PostMessage($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }; Start-Sleep 1
+# One point where the new window will be, and where the window really is, sampled as fast as possible
+Click (IconX 1) $barY; $t0 = Get-Date; $s = ''; $parked = $false; while (((Get-Date) - $t0).TotalMilliseconds -lt 2500) { $s += $(if ((Light (Pixel 300 300)) -gt 225) { 'W' } else { '.' }); if (-not $parked) { foreach ($h in Notes) { if ((Rect $h).t -ge $SH) { $parked = $true } } } }
+Say "point under the new window: $s"; Check ($s -match '^\.+W+$') 'the window appears once, without a blink'; Check $parked 'and grows out of its icon'
+foreach ($h in Notes) { Check (-not ([W]::GetWindowLong($h, -20) -band 0x80000)) 'the window is back to normal afterwards'; [W]::PostMessage($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }; Start-Sleep 1
+Click (IconX 1) $barY; Burst 'open' 14 10; Start-Sleep 2; Shot 'opened'
 $nw = Notes; Check ($nw.Count -eq 1) 'Notepad opened from the dock'
 if ($nw.Count) { $r = Rect $nw[0]; Say "new window ends at $($r.l),$($r.t)-$($r.r),$($r.b)"; Check ($r.t -ge 0 -and $r.t -lt $SH - 100) 'the new window is back on the screen'; Check ((Front) -eq $nw[0]) 'and is in front' }
 [W]::SetCursorPos(1500, 300) | Out-Null; Start-Sleep 1; Check ([W]::Visible('BreezeKort').Count -eq 0) 'no preview is left open'
