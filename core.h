@@ -94,6 +94,20 @@ static inline void fillRound(Canvas& c, float x0, float y0, float x1, float y1, 
         }
     }
 }
+// A thin light edge just inside a rounded shape, brighter at the top than at the bottom, as on real glass.
+static inline void rimRound(Canvas& c, float x0, float y0, float x1, float y1, float r, float w, uint32_t rgb, float top, float bottom) {
+    for (int y = (int)clampf(floorf(y0), 0, c.h); y < (int)clampf(ceilf(y1), 0, c.h); y++) {
+        float py = y + .5f, a = top + (bottom - top) * clampf((py - y0) / (y1 - y0), 0, 1), keep = fmaxf(r, w) + 1;
+        bool mid = py > y0 + w + 1 && py < y1 - w - 1;  // nothing to draw between the sides
+        for (int x = (int)clampf(floorf(x0), 0, c.w); x < (int)clampf(ceilf(x1), 0, c.w); x++) {
+            if (mid && x > x0 + keep && x + 1 < x1 - keep) { x = (int)(x1 - keep) - 1; mid = false; continue; }
+            float qx = fabsf(x + .5f - (x0 + x1) / 2) - (x1 - x0) / 2 + r, qy = fabsf(py - (y0 + y1) / 2) - (y1 - y0) / 2 + r;
+            float ox = qx > 0 ? qx : 0, oy = qy > 0 ? qy : 0, d = sqrtf(ox * ox + oy * oy) + fminf(fmaxf(qx, qy), 0) - r;
+            float cov = clampf(.5f - d, 0, 1) - clampf(.5f - d - w, 0, 1);
+            if (cov > 0) c.px[y * c.w + x] = over(c.px[y * c.w + x], premul(rgb, a * cov));
+        }
+    }
+}
 // Skalert bilde (bilineært) til et flytende rektangel. src er s x s punkter.
 static inline void blit(Canvas& c, const uint32_t* src, int s, float x0, float y0, float size) {
     if (size < 1 || s < 2) return;
@@ -130,6 +144,32 @@ static inline void shrink(const uint32_t* src, int a, uint32_t* dst, int b) {
         uint32_t o = 0; for (int k = 0; k < 4; k++) o |= (uint32_t)(sum[k] / all + .5f) << (8 * k);
         dst[y * b + x] = o;
     }
+}
+
+// The list of taskbar pins Windows keeps: for every pin a 0, the length in four bytes and a shell ID list, and 0xFF at the end.
+// Finds the next ID list at or after `at` and checks that it is whole, so a list in another format is simply not used.
+static inline bool nextPin(const uint8_t* p, int n, int& at, int& pos) {
+    if (at + 5 > n || p[at]) return false;
+    uint32_t len = p[at + 1] | p[at + 2] << 8 | p[at + 3] << 16 | (uint32_t)p[at + 4] << 24, o = 0;
+    pos = at + 5;
+    if (len < 4 || len > (uint32_t)(n - pos)) return false;
+    for (;;) {
+        if (o + 2 > len) return false;
+        uint32_t w = p[pos + o] | p[pos + o + 1] << 8;
+        if (!w) break;
+        if (w < 3) return false;
+        o += w;
+    }
+    if (!o || o + 2 != len) return false;
+    at = pos + (int)len;
+    return true;
+}
+// Is the file in the folder of the other one, or deeper? Upper and lower case count as the same.
+static inline bool inFolderOf(const wchar_t* file, const wchar_t* other) {
+    int e = -1; for (int i = 0; other[i]; i++) if (other[i] == '\\') e = i;
+    if (e < 3) return false;
+    for (int i = 0; i <= e; i++) { wchar_t a = file[i], b = other[i]; if (a >= 'A' && a <= 'Z') a += 32; if (b >= 'A' && b <= 'Z') b += 32; if (a != b) return false; }
+    return true;
 }
 
 // Mirrored copy below y0 that fades out over `depth` points. Used by Reflections.

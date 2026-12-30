@@ -15,7 +15,7 @@ Apps pinned to the taskbar are added the first time. Some Store apps must be pin
 
 ## Add-ons
 A new install starts with blurred glass and every add-on off. Turn on the ones you like; each has its own settings, and changes apply at once. If you already have Breeze, your own choices are kept.
-- **Magnification:** when off, icons stay still and nothing is redrawn while the pointer is over the dock.
+- **Magnification:** icons grow and float up over the edge of the dock. **Float** sets how far. When off, icons stay still and nothing is redrawn while the pointer is over the dock.
 - **Genie:** when off, Windows' own animation is used.
 - **Live previews:** rest the pointer on an icon to see its windows live. Click one to bring it forward, middle-click or × to close it. If an app has several windows, a click on its icon shows them too.
 - **Wallpaper tint:** the glass takes a calm version of the wallpaper's main color.
@@ -24,12 +24,17 @@ A new install starts with blurred glass and every add-on off. Turn on the ones y
 - **Rolling clock:** the digits that change roll over.
 - **Spotlight**: dims everything behind the active window. Clicks go through.
 - **Window glow**: a thin colored border on the active window. Needs Windows 11.
-- **Open from the dock** (experimental): new windows grow out of their icon. Windows shows a new window before other programs hear about it, so it may flicker.
+- **Open from the dock** (experimental): new windows grow out of their icon. The window is made see-through when it is created, so it does not show before the animation. Store apps and windows that cannot be caught in time open the ordinary way.
 - **App switcher**: Alt+Tab shows live windows on glass. Turn it off or quit Breeze, and Windows' own Alt+Tab is back. Windows only gives Alt+Tab away through a keyboard hook, so while this is on, every key press passes through Breeze. It checks for Tab, Esc and the arrows, and stores nothing.
 
 An add-on that is off has no windows, timers or memory of its own. One that is on draws only while something moves.
 
 The add-ons are listed in `addons` in `ui.h`. The effects are in `fx.h`, and the maths they share with the browser version is in `core.h`.
+
+## Look
+**Dock settings > Round corners** makes the glass float inside the screen edges with round corners. 0 is off.
+
+Icons get a lighter plate when the app is open, a clearer one when it is in front, and more light under the pointer.
 
 ## Use
 - **Click:** open, bring forward or minimize. **Middle-click** or Shift+click: new window.

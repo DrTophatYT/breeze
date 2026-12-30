@@ -8,10 +8,10 @@
 struct Setting { const wchar_t *key, *name, *unit; int def, lo, hi, val; const wchar_t* opts; };
 enum { MAGON, MAG, RADIUS, SPACE, LERP, FADE, CURVE, GENIE, MS, ICON, GLASS, TINT, START, CLOCK,
        PREV, PREVSZ, PREVMS, WALL, WALLA, EDGE, EDGEW, EDGEA, REFL, REFLA, ROLL, ROLLMS,
-       SPOT, SPOTA, SPOTMS, GLOW, GLOWC, OPEN, OPENMS, SWCH, SWCHSZ, NSET };  // new ones go last, the web page saves them by number
+       SPOT, SPOTA, SPOTMS, GLOW, GLOWC, OPEN, OPENMS, SWCH, SWCHSZ, LIFT, ROUND, NSET };  // new ones go last, the web page saves them by number
 static Setting cfg[NSET] = {  // a new install starts with blurred glass and every add-on off
     {L"forstorring", L"Magnification", L"", 0, 0, 1, 0, 0},
-    {L"storrelse", L"Size", L"%", 150, 100, 220, 150, 0},
+    {L"storrelse", L"Size", L"%", 150, 100, 260, 150, 0},
     {L"rekkevidde", L"Reach", L" px", 130, 50, 300, 130, 0},
     {L"avstand", L"Neighbor spacing", L"%", 100, 0, 150, 100, 0},
     {L"kvikkhet", L"Responsiveness", L"", 25, 5, 60, 25, 0},
@@ -45,13 +45,15 @@ static Setting cfg[NSET] = {  // a new install starts with blurred glass and eve
     {L"dockopentime", L"Duration", L" ms", 320, 150, 800, 320, 0},
     {L"switcher", L"App switcher", L"", 0, 0, 1, 0, 0},
     {L"switchersize", L"Window size", L" px", 240, 160, 400, 240, 0},
+    {L"lift", L"Float", L" px", 10, 0, 30, 10, 0},
+    {L"corners", L"Round corners", L" px", 0, 0, 24, 0, 0},
 };
 #define C(x) cfg[x].val
 
 // --- Tillegg. Et nytt tillegg er én linje her, pluss innstillingene over. ---
 struct Addon { const wchar_t *name, *desc; int on, set[8], n; const wchar_t* tag; };
 static const Addon addons[] = {
-    {L"Magnification", L"Icons grow as the pointer passes over them.", MAGON, {MAG, RADIUS, SPACE, LERP, FADE, CURVE}, 6},
+    {L"Magnification", L"Icons grow as the pointer passes over them.", MAGON, {MAG, LIFT, RADIUS, SPACE, LERP, FADE, CURVE}, 7},
     {L"Genie", L"Windows glide down into the dock and back up.", GENIE, {MS}, 1},
     {L"Live previews", L"Point at an icon to see its windows live.", PREV, {PREVSZ, PREVMS}, 2},
     {L"Wallpaper tint", L"The glass takes its color from the wallpaper.", WALL, {WALLA}, 1},
@@ -64,7 +66,7 @@ static const Addon addons[] = {
     {L"App switcher", L"Alt+Tab with live windows on glass.", SWCH, {SWCHSZ}, 1},
 };
 enum { NADD = sizeof addons / sizeof *addons, PAGE_DOCK = NADD + 1 };  // side 0 er oversikten
-static const Addon dockPage = {L"Dock", L"The glass, the icons and what the bar shows.", -1, {GLASS, TINT, ICON, START, CLOCK}, 5};
+static const Addon dockPage = {L"Dock", L"The glass, the icons and what the bar shows.", -1, {GLASS, TINT, ROUND, ICON, START, CLOCK}, 6};
 static inline const Addon& pageOf(int p) { return p == PAGE_DOCK ? dockPage : addons[p - 1]; }
 
 // --- Tilstand ---

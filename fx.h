@@ -110,10 +110,10 @@ static bool stepEdge(float dt) {
     bool m = ease(E.a, to, to > 0 ? 14 : 8, dt, .004f); m |= ease(E.x, x, 20, dt, .3f);
     if (E.a <= 0) { ShowWindow(E.w, SW_HIDE); return false; }
     // Never past the ends of the bar, so it cannot show on a screen next to this one.
-    int l = iround(E.x - E.cw / 2.f), a = l < scrX ? scrX - l : 0, b = l + E.cw > scrX + scrW ? l + E.cw - scrX - scrW : 0;
+    int rad = S(C(ROUND)) * 3 / 4, l = iround(E.x - E.cw / 2.f), a = l < scrX + rad ? scrX + rad - l : 0, b = l + E.cw > scrX + scrW - rad ? l + E.cw - scrX - scrW + rad : 0;
     POINT p = {l + a, scrY}, z = {a, 0}; SIZE s = {E.cw - a - b, E.ch}; BLENDFUNCTION f = {AC_SRC_OVER, 0, (BYTE)iround(E.a * 255), AC_SRC_ALPHA};
     if (s.cx > 0) UpdateLayeredWindow(E.w, 0, &p, &s, E.dc, &z, 0, &f, ULW_ALPHA);
-    if (!IsWindowVisible(E.w)) ShowWindow(E.w, SW_SHOWNA);
+    if (!IsWindowVisible(E.w)) SetWindowPos(E.w, hIcons, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);  // just below the icons, so they pass over the light
     return m;
 }
 
@@ -157,18 +157,29 @@ static void deckDraw(Deck& d, HDC to) {
     if (!d.cv.px) return;
     Canvas& c = d.cv; int n = c.w * c.h;
     ZeroMemory(c.px, (SIZE_T)n * 4);
+    for (int y = 0, half = c.h / 2; y < half; y++) {  // light falling on the upper half of the glass
+        float q = 1 - (float)y / half; uint32_t p = premul(0xffffff, (light ? .3f : .11f) * q * q);
+        for (int x = 0; x < c.w; x++) c.px[y * c.w + x] = p;
+    }
     float a = d.op * (d.sw > 1 ? 1 : 0);
     if (a > 0) {
-        fillRound(c, d.sx, d.sy, d.sx + d.sw, d.sy + d.sh, (float)S(9), light ? 0xffffff : 0xffffff, (light ? .55f : .13f) * a);
+        fillRound(c, d.sx, d.sy, d.sx + d.sw, d.sy + d.sh, (float)S(6), 0xffffff, (light ? .5f : .13f) * a);
+        rimRound(c, d.sx, d.sy, d.sx + d.sw, d.sy + d.sh, (float)S(6), S(100) / 100.f, 0xffffff, (light ? .9f : .34f) * a, (light ? .4f : .06f) * a);
         if (&d == &Q) { float t = S(2); fillRound(c, d.sx + d.sw * .5f - S(16), d.sy + d.sh - t * 1.5f, d.sx + d.sw * .5f + S(16), d.sy + d.sh - t * .5f, t / 2, light ? 0x14776d : 0x86dccb, a); }
+    }
+    for (int i = 0; i < d.n; i++) {  // a thin edge around every picture
+        Cell f = d.flat[i] ? d.c[i] : deckFit(d.c[i], d.asp[i]); float w = S(100) / 100.f;
+        rimRound(c, f.x - w, f.y - w, f.x + f.w + w, f.y + f.h + w, w * 2, w, light ? 0x000000 : 0xffffff, (light ? .16f : .3f) * d.op, (light ? .1f : .12f) * d.op);
     }
     uint32_t k = (uint32_t)(clampf(d.op, 0, 1) * 256);
     for (int i = 0; i < n; i++) if (d.text[i]) c.px[i] = over(c.px[i], k > 255 ? d.text[i] : mix(0, d.text[i], k));
     if (&d == &P && d.hot >= 0 && d.hot < d.n) {  // close button on the window under the pointer
-        Cell& h = d.c[d.hot]; float m = S(5), cx = h.x + h.w - S(9), cy = h.y - headOf() / 2.f;
+        Cell& h = d.c[d.hot]; float m = S(35) / 10.f, cx = h.x + h.w - S(9), cy = h.y - headOf() / 2.f, R = (float)S(9);
+        fillRound(c, cx - R, cy - R, cx + R, cy + R, R, light ? 0x000000 : 0xffffff, light ? .1f : .2f);
         float q[] = {cx - m, cy - m, cx + m, cy + m}, r[] = {cx + m, cy - m, cx - m, cy + m}; uint32_t ink = light ? 0x1b1b1b : 0xf2f2f2;
         pStroke(c, q, 2, S(100) / 100.f * 1.3f, ink); pStroke(c, r, 2, S(100) / 100.f * 1.3f, ink);
     }
+    rimRound(c, 0, 0, (float)c.w, (float)c.h, (float)S(8), S(120) / 100.f, 0xffffff, light ? .95f : .5f, light ? .4f : .14f);
     GdiFlush();
     BitBlt(to, 0, 0, c.w, c.h, d.dc, 0, 0, SRCCOPY);
 }
@@ -195,7 +206,8 @@ static bool deckOpen(Deck& d, const HWND* list, int n, float size, float maxW, f
     if (!d.wnd) {
         d.wnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, APP L"Kort", 0, WS_POPUP, 0, 0, 1, 1, hGlass, 0, hInst, 0);
         if (!d.wnd) return false;
-        DWORD round = 2, off = 1;
+        DWORD round = 2, off = 1, none = 0xfffffffe;
+        DwmSetWindowAttribute(d.wnd, 34, &none, sizeof none);  // the card draws its own light edge
         DwmSetWindowAttribute(d.wnd, 33, &round, sizeof round);
         DwmSetWindowAttribute(d.wnd, DWMWA_TRANSITIONS_FORCEDISABLED, &off, sizeof off);
         d.op = 0; d.open = false;
@@ -219,7 +231,7 @@ static bool deckOpen(Deck& d, const HWND* list, int n, float size, float maxW, f
 }
 static void deckShow(Deck& d) {
     uint32_t rgb = light ? 0xf3f3f3 : 0x202020; if (C(WALL)) rgb = lerpc(rgb, glassTint(wallRGB, light), .5f);
-    setAccent(d.wnd, C(GLASS) == 2 ? 0 : C(GLASS), rgb, C(GLASS) == 3 ? 1 : .62f);
+    setAccent(d.wnd, C(GLASS) == 2 ? 0 : C(GLASS), rgb, C(GLASS) == 3 ? 1 : light ? .5f : .4f);
     d.open = true; deckThumbs(d);
     SetWindowPos(d.wnd, HWND_TOPMOST, iround(d.X), iround(d.Y), d.cv.w, d.cv.h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     HDC dc = GetDC(d.wnd); deckDraw(d, dc); ReleaseDC(d.wnd, dc);
@@ -253,7 +265,7 @@ static bool previewOpen(Item& it) {
     if (P.on && !P.shut && P.n == (it.nw < MAXD ? it.nw : MAXD)) { bool eq = true; for (int i = 0; i < P.n; i++) eq &= P.w[i] == it.win[i]; if (eq) return true; }
     bool glide = P.on && P.open && !P.shut;
     if (!deckOpen(P, it.win, it.nw, (float)S((float)C(PREVSZ)), scrW - 2.f * S(12), (float)S((float)C(PREVSZ)) * .62f + headOf() + 2 * S(14) + 1)) return false;
-    float cx = scrX + (scrW - winW) / 2 + margin + slotW * ((int)(&it - items) + (C(START) ? 1 : 0) + .5f), up = fmaxf(0, S((float)C(ICON)) * magNow() + (barH - S((float)C(ICON))) / 2.f - barH);
+    float cx = scrX + (scrW - winW) / 2 + margin + slotW * ((int)(&it - items) + (C(START) ? 1 : 0) + .5f), up = fmaxf(0, S((float)C(ICON)) * magNow() + (C(MAGON) ? S((float)C(LIFT)) : 0) + (barH - S((float)C(ICON))) / 2.f - barH);
     P.x = clampf(cx - P.W / 2, (float)scrX + S(12), (float)scrX + scrW - S(12) - P.W); P.y = scrY - P.H - S(10) - up;
     if (!glide) { P.X = P.x; P.Y = P.y + S(12); P.op = 0; } else P.op = .45f;
     P.sw = 0; deckShow(P);
@@ -472,27 +484,64 @@ static void applyFront() {
     if (want) frontChanged();
 }
 
-// --- Open from the dock: listens for the new window only after a click on an icon --
-static HWINEVENTHOOK openHook[2]; static wchar_t openKey[MAX_PATH]; static double openT;
-static void openStop() { for (auto& h : openHook) { if (h) UnhookWinEvent(h); h = 0; } KillTimer(hGlass, T_OPEN); }
-static void CALLBACK onShow(HWINEVENTHOOK, DWORD, HWND h, LONG obj, LONG child, DWORD, DWORD) {
+// --- Open from the dock -----------------------------------------------------
+// Windows shows a new window before other programs hear about it, so waiting for that always gives a blink. Instead the window is made
+// see-through when it is created, before it is ever shown. Windows that could not be caught in time open the ordinary way, without the effect.
+static HWINEVENTHOOK openHook; static wchar_t openKey[MAX_PATH]; static HWND growWin; static int growTries;
+static HWND veil[8];
+static bool veiled(HWND h) { for (HWND v : veil) if (v == h) return true; return false; }
+static void veilOn(HWND h) {
+    LONG ex = GetWindowLongW(h, GWL_EXSTYLE);
+    if (ex & WS_EX_LAYERED) return;  // it uses this itself
+    for (auto& v : veil) if (!v) {
+        SetWindowLongW(h, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+        if (SetLayeredWindowAttributes(h, 0, 0, LWA_ALPHA)) v = h; else SetWindowLongW(h, GWL_EXSTYLE, ex);
+        return;
+    }
+}
+static void veilOff(HWND h) {
+    for (auto& v : veil) if (v && v == h) {
+        v = 0;
+        if (!IsWindow(h)) return;
+        SetLayeredWindowAttributes(h, 0, 255, LWA_ALPHA);
+        SetWindowLongW(h, GWL_EXSTYLE, GetWindowLongW(h, GWL_EXSTYLE) & ~WS_EX_LAYERED);
+        RedrawWindow(h, 0, 0, RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
+    }
+}
+static void veilClear() { for (HWND v : veil) if (v) veilOff(v); }
+static void openStop() { if (openHook) UnhookWinEvent(openHook); openHook = 0; growWin = 0; KillTimer(hGlass, T_OPEN); KillTimer(hGlass, T_GROW); veilClear(); }
+static bool opensFrom(HWND h, const wchar_t* key) {  // does the window belong to the icon that was clicked?
+    wchar_t k[MAX_PATH], path[MAX_PATH]; bool frame;
+    if (!winKey(h, k, path, &frame) || frame) return false;
+    Item* it = findKey(key);
+    return same(k, key) || (path[0] && it && ((it->alias[0] && same(it->alias, path)) || (same(base(key), L"Update.exe") && inFolderOf(path, key))));
+}
+static void CALLBACK onOpen(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG child, DWORD, DWORD) {
+    if (obj != OBJID_WINDOW || child || !h || !openHook) return;
+    if (ev == EVENT_OBJECT_DESTROY) { for (auto& v : veil) if (v == h) v = 0; if (h == growWin) growWin = 0; return; }
+    if (ev == EVENT_OBJECT_CREATE) {
+        LONG st = GetWindowLongW(h, GWL_STYLE);
+        if (growWin || G.on || menuOpen || (st & (WS_CHILD | WS_VISIBLE)) || (st & WS_CAPTION) != WS_CAPTION || (GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) || GetWindow(h, GW_OWNER)) return;
+        if (opensFrom(h, openKey)) veilOn(h);
+        return;
+    }
+    if (ev != EVENT_OBJECT_SHOW || !veiled(h)) return;
+    RECT r;
+    if (growWin || IsIconic(h) || !GetWindowRect(h, &r) || r.right - r.left < 200 || r.bottom - r.top < 120) { veilOff(h); return; }
+    growWin = h; growTries = 0; SetTimer(hGlass, T_GROW, 90, 0);  // long enough for the app to draw something first
+}
+static void openGrow() {
+    HWND h = growWin; Item* it = findKey(openKey);
     GUITHREADINFO gi = {sizeof gi};  // nothing is drawn while a menu is open or a window is dragged
-    if (menuOpen || (GetGUIThreadInfo(GetCurrentThreadId(), &gi) && gi.flags & (GUI_INMOVESIZE | GUI_INMENUMODE))) return;
-    if (obj != OBJID_WINDOW || child || !openHook[0] || G.on || !IsWindowVisible(h) || GetAncestor(h, GA_ROOT) != h || GetWindow(h, GW_OWNER)) return;
-    LONG st = GetWindowLongW(h, GWL_STYLE), ex = GetWindowLongW(h, GWL_EXSTYLE); DWORD cloaked = 0; wchar_t k[MAX_PATH];
-    if ((st & WS_CAPTION) != WS_CAPTION || (ex & WS_EX_TOOLWINDOW) || findWin(h)) return;
-    DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
-    if (cloaked || IsIconic(h) || !winKey(h, k) || !same(k, openKey)) return;
-    Item* it = findKey(openKey); openStop();
-    if (it) genieStart(h, true, it);
+    bool wait = menuOpen || (GetGUIThreadInfo(GetCurrentThreadId(), &gi) && gi.flags & (GUI_INMOVESIZE | GUI_INMENUMODE));
+    if (h && it && !wait && genieStart(h, true, it)) { openStop(); return; }
+    if (!h || !it || wait || !veiled(h) || ++growTries >= 5) openStop(); else SetTimer(hGlass, T_GROW, 60, 0);
 }
 static void openWatch(Item& it) {
     openStop();
     if (!C(OPEN) || calmSys || !dockVisible()) return;
     lstrcpyW(openKey, it.key);
-    DWORD f = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
-    openHook[0] = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, 0, onShow, 0, 0, f);
-    openHook[1] = SetWinEventHook(EVENT_OBJECT_UNCLOAKED, EVENT_OBJECT_UNCLOAKED, 0, onShow, 0, 0, f);
+    openHook = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, 0, onOpen, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     SetTimer(hGlass, T_OPEN, 8000, 0);
 }
 

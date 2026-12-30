@@ -15,13 +15,15 @@ extern "C" size_t wcslen(const wchar_t* s) { size_t n = 0; while (s[n]) n++; ret
 
 #define APP L"Breeze"
 enum { WM_REBUILD = WM_APP + 1, WM_APPBAR, WM_SETTINGS };
-enum { T_REBUILD = 1, T_CLOCK, T_TRAY, T_REHIDE, T_PREV, T_OPEN, T_TRIM, T_WALL };
+enum { T_REBUILD = 1, T_CLOCK, T_TRAY, T_REHIDE, T_PREV, T_OPEN, T_TRIM, T_WALL, T_GROW };
 
 static const int MAXI = 48, MAXW = 16, BAR = 48, SLOT = 46, STRIPS = 96;
 struct Item {
     wchar_t key[MAX_PATH], launch[MAX_PATH];
+    wchar_t alias[MAX_PATH], app[128];  // the program a launcher really starts, and the app ID of a pin that shares its program with others
     HWND win[MAXW];
-    int nw, id;
+    int nw, had, id;
+    float H;  // how lit the plate behind the icon is
     bool pinned;
     uint32_t* bmp;
     float S, O, X, W, A;  // skala, flytting, plass på skjermen, strek under ikonet: bredde og farge
@@ -31,7 +33,7 @@ static Item items[MAXI], startItem;
 static int nItems;
 
 static HINSTANCE hInst;
-static HWND hGlass, hIcons, hSide, hSet, hFront;
+static HWND hGlass, hIcons, hSide, hRim, hSet, hFront;
 static Ui ui;
 static UINT msgShell, msgTaskbar, msgOpen;
 static wchar_t ini[MAX_PATH];
@@ -98,7 +100,9 @@ static void savePins() {
     for (int i = 0; i < nItems; i++) if (items[i].pinned) {
         wchar_t k[16];
         wsprintfW(k, L"n%d", n); WritePrivateProfileStringW(L"festet", k, items[i].key, ini);
-        wsprintfW(k, L"s%d", n++); WritePrivateProfileStringW(L"festet", k, items[i].launch, ini);
+        wsprintfW(k, L"s%d", n); WritePrivateProfileStringW(L"festet", k, items[i].launch, ini);
+        wsprintfW(k, L"a%d", n); if (items[i].alias[0]) WritePrivateProfileStringW(L"festet", k, items[i].alias, ini);
+        wsprintfW(k, L"m%d", n++); if (items[i].app[0]) WritePrivateProfileStringW(L"festet", k, items[i].app, ini);
     }
     iniSet(L"festet", L"antall", n);
 }
@@ -137,11 +141,8 @@ static LONG WINAPI onCrash(EXCEPTION_POINTERS*) { crashFx(); giveBack(); return 
 struct Com { Com() { CoInitializeEx(0, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE); } ~Com() { CoUninitialize(); } };
 
 // --- Ikoner -----------------------------------------------------------------
-// Reads the icon straight from a program file, without starting the shell. False if it has none with transparency.
-static bool exeIcon(const wchar_t* path, uint32_t* out) {
-    int n = lstrlenW(path), s = iconSrc <= 48 ? 48 : 256; HICON h = 0; bool ok = false;
-    if (n < 5 || !same(path + n - 4, L".exe") || iconSrc > s || PrivateExtractIconsW(path, 0, s, s, &h, 0, 1, 0) != 1 || !h) return false;
-    BITMAPINFO bi = {{sizeof(BITMAPINFOHEADER), s, -s, 1, 32, BI_RGB}};
+static bool iconPixels(HICON h, int s, uint32_t* out) {
+    BITMAPINFO bi = {{sizeof(BITMAPINFOHEADER), s, -s, 1, 32, BI_RGB}}; bool ok = false;
     uint32_t* p = 0; HDC dc = CreateCompatibleDC(0); HBITMAP b = CreateDIBSection(0, &bi, DIB_RGB_COLORS, (void**)&p, 0, 0);
     if (dc && b) {
         HGDIOBJ o = SelectObject(dc, b);
@@ -152,6 +153,13 @@ static bool exeIcon(const wchar_t* path, uint32_t* out) {
     }
     if (b) DeleteObject(b);
     if (dc) DeleteDC(dc);
+    return ok;
+}
+// Reads the icon straight from a program file, without starting the shell. False if it has none with transparency.
+static bool exeIcon(const wchar_t* path, uint32_t* out) {
+    int n = lstrlenW(path), s = iconSrc <= 48 ? 48 : 256; HICON h = 0;
+    if (n < 5 || !same(path + n - 4, L".exe") || iconSrc > s || PrivateExtractIconsW(path, 0, s, s, &h, 0, 1, 0) != 1 || !h) return false;
+    bool ok = iconPixels(h, s, out);
     DestroyIcon(h);
     return ok;
 }
@@ -182,11 +190,20 @@ static void iconWrite(wchar_t* file, const IconHead& h, const uint32_t* px) {
     if (f == INVALID_HANDLE_VALUE) return;
     WriteFile(f, &h, sizeof h, &n, 0); WriteFile(f, px, iconSrc * iconSrc * 4, &n, 0); CloseHandle(f);
 }
+static uint32_t hexOf(const wchar_t* p) { uint32_t v = 0; for (; *p; p++) v = v * 16 + (*p <= '9' ? *p - '0' : (*p | 32) - 'a' + 10); return v; }
 static void loadIcon(Item& it) {
     if (it.bmp) { HeapFree(GetProcessHeap(), 0, it.bmp); it.bmp = 0; }
     it.bmp = (uint32_t*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, iconSrc * iconSrc * 4);
     if (!it.bmp) return;
     if (exeIcon(it.launch, it.bmp)) return;
+    if (it.key[0] == '#') {  // a program Windows will not tell us about: use the icon its window shows
+        HWND w = (HWND)(LONG_PTR)hexOf(it.key + 1); DWORD_PTR h = 0;
+        SendMessageTimeoutW(w, WM_GETICON, ICON_BIG, 0, SMTO_ABORTIFHUNG, 100, &h);
+        if (!h) h = GetClassLongPtrW(w, GCLP_HICON);
+        if (h && iconPixels((HICON)h, iconSrc > 48 ? iconSrc : 48, it.bmp)) return;
+        Canvas c = {it.bmp, iconSrc, iconSrc}; fillRound(c, iconSrc * .1f, iconSrc * .1f, iconSrc * .9f, iconSrc * .9f, iconSrc * .15f, 0x7a8699, 1);
+        return;
+    }
     IconHead head; wchar_t file[MAX_PATH + 24]; bool keep = iconStamp(it, head, file);
     if (keep && iconRead(file, head, it.bmp)) return;
     Com com;
@@ -243,18 +260,28 @@ static bool appId(HWND h, wchar_t* out, int n) {
     PropVariantClear(&v); ps->Release();
     return ok;
 }
-static bool winKey(HWND h, wchar_t* out) {
+static const wchar_t* APPS = L"shell:AppsFolder\\";
+// What a window belongs to: a program file, a Store app, or the window itself when Windows will not say. `path` gets the file.
+static bool winKey(HWND h, wchar_t* out, wchar_t* path, bool* frame) {
+    typedef LONG(WINAPI * Fn)(HANDLE, UINT32*, PWSTR);
+    static Fn appOf = (Fn)(void*)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetApplicationUserModelId");
     DWORD pid = 0, n = MAX_PATH;
+    path[0] = 0; *frame = false;
     GetWindowThreadProcessId(h, &pid);
     HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-    if (!p) return false;
-    bool ok = QueryFullProcessImageNameW(p, 0, out, &n);
+    if (!p || !QueryFullProcessImageNameW(p, 0, path, &n)) { if (p) CloseHandle(p); path[0] = 0; wsprintfW(out, L"#%x", (UINT)(UINT_PTR)h); return true; }
+    lstrcpyW(out, path);
+    if (same(base(path), L"ApplicationFrameHost.exe")) { CloseHandle(p); *frame = true; return appId(h, out, MAX_PATH); }
+    wchar_t id[130] = L""; UINT32 len = 130;
+    if (appOf && !appOf(p, &len, id) && id[0]) wsprintfW(out, L"%s%s", APPS, id);  // the same name its pin has, and it survives updates
     CloseHandle(p);
-    if (ok && same(base(out), L"ApplicationFrameHost.exe")) return appId(h, out, MAX_PATH);
-    return ok;
+    return true;
 }
 static bool isAppWindow(HWND h) {
-    if (!IsWindowVisible(h) || !GetWindowTextLengthW(h)) return false;
+    if (!IsWindowVisible(h)) return false;
+    if (!GetWindowTextLengthW(h)) {  // helper windows have neither title nor frame, or no size
+        RECT r; if ((GetWindowLongW(h, GWL_STYLE) & WS_CAPTION) != WS_CAPTION || (!IsIconic(h) && (!GetWindowRect(h, &r) || r.right - r.left < 40 || r.bottom - r.top < 40))) return false;
+    }
     LONG ex = GetWindowLongW(h, GWL_EXSTYLE);
     if (!(ex & WS_EX_APPWINDOW) && ((ex & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) || GetWindow(h, GW_OWNER))) return false;
     DWORD cloaked = 0;
@@ -281,6 +308,37 @@ static void removeItem(int i) {
     for (; i < nItems - 1; i++) items[i] = items[i + 1];
     ZeroMemory(&items[--nItems], sizeof(Item));
 }
+// Finds the icon a window belongs to, also when its program is not the one that is pinned.
+static int startedId; static double startedT;  // the icon last used to open something
+static Item* ownerOf(HWND h, const wchar_t* key, const wchar_t* path) {
+    bool ids = false; for (int i = 0; i < nItems; i++) ids |= items[i].app[0] != 0;
+    wchar_t id[MAX_PATH], win[MAX_PATH + 2];
+    if (ids && appId(h, id, MAX_PATH)) for (int i = 0; i < nItems; i++) if (items[i].app[0] && same(items[i].app, id + lstrlenW(APPS))) return &items[i];
+    if (Item* it = findKey(key)) return it;
+    if (!path[0]) return 0;
+    for (int i = 0; i < nItems; i++) {
+        Item& it = items[i];
+        if (it.alias[0] && same(it.alias, path)) return &it;
+        if (same(base(it.key), L"Update.exe") && inFolderOf(path, it.key)) return &it;  // Discord and others start through their updater
+        if (same(it.key, path)) {  // pinned by an older Breeze under a file name that changes with every update
+            if (same(it.launch, path)) lstrcpyW(it.launch, key);
+            lstrcpyW(it.key, key);
+            if (it.pinned) savePins();
+            return &it;
+        }
+    }
+    // A launcher that hands over to another program: the first new window right after a click, from the same folder or an unknown one.
+    GetWindowsDirectoryW(win, MAX_PATH); lstrcatW(win, L"\\");
+    for (int i = 0; i < nItems; i++) {
+        Item& it = items[i]; int n = lstrlenW(it.key);
+        if (it.id != startedId || it.had || it.nw || now() - startedT > 15) continue;
+        bool blind = n > 4 && same(it.key + n - 4, L".lnk");
+        if (!blind && (inFolderOf(it.key, win) || !inFolderOf(path, it.key))) continue;
+        lstrcpyW(it.alias, path); if (it.pinned) savePins();
+        return &it;
+    }
+    return 0;
+}
 // Which icon a window belongs to never changes, so each program is looked up once and not on every switch of window.
 static struct { HWND h; DWORD pid; int id; bool seen; } known[128];
 static int nKnown;
@@ -291,20 +349,73 @@ static BOOL CALLBACK enumWin(HWND h, LPARAM) {
     while (k < nKnown && known[k].h != h) k++;
     if (k < nKnown && known[k].pid == pid) for (int i = 0; i < nItems && !it; i++) if (items[i].id == known[k].id) it = &items[i];
     if (!it) {
-        wchar_t key[MAX_PATH];
-        if (!winKey(h, key)) return TRUE;
-        it = findKey(key);
+        wchar_t key[MAX_PATH], path[MAX_PATH]; bool frame;
+        if (!winKey(h, key, path, &frame)) return TRUE;
+        it = ownerOf(h, key, path);
         if (!it) it = addItem(key, key, false);
         // Store apps share windows that Windows may hand to another app, so those are looked up every time.
-        if (it && key[0] != 's' && k < 128) { if (k == nKnown) nKnown++; known[k] = {h, pid, it->id, true}; }
+        if (it && !frame && k < 128) { if (k == nKnown) nKnown++; known[k] = {h, pid, it->id, true}; }
     } else known[k].seen = true;
     if (it && it->nw < MAXW) it->win[it->nw++] = h;
     return TRUE;
 }
-// Første gang: ta med appene som allerede er festet til oppgavelinjen.
+// --- Pins on the Windows taskbar ---
+static bool haveLaunch(const wchar_t* l) { for (int i = 0; i < nItems; i++) if (same(items[i].launch, l)) return true; return false; }
+static bool storeApp(const wchar_t* id) { for (; *id; id++) if (*id == '!') return true; return false; }
+static void pinLink(const wchar_t* path) {
+    wchar_t target[MAX_PATH] = L"", args[512] = L"", id[128] = L"", key[MAX_PATH + 24];
+    if (lstrlenW(path) >= MAX_PATH || haveLaunch(path)) return;
+    IShellLinkW* sl = 0; IPersistFile* pf = 0; IPropertyStore* ps = 0;
+    if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, 0, CLSCTX_INPROC_SERVER, IID_IShellLinkW, (void**)&sl))) {
+        if (SUCCEEDED(sl->QueryInterface(IID_IPersistFile, (void**)&pf))) {
+            if (SUCCEEDED(pf->Load(path, STGM_READ))) {
+                sl->GetPath(target, MAX_PATH, 0, 0); sl->GetArguments(args, 512);
+                if (SUCCEEDED(sl->QueryInterface(IID_IPropertyStore, (void**)&ps))) {
+                    PROPVARIANT v; PropVariantInit(&v);
+                    if (SUCCEEDED(ps->GetValue(PKEY_AppUserModel_ID, &v)) && v.vt == VT_LPWSTR && lstrlenW(v.pwszVal) < 128) lstrcpyW(id, v.pwszVal);
+                    PropVariantClear(&v); ps->Release();
+                }
+            }
+            pf->Release();
+        }
+        sl->Release();
+    }
+    if (!target[0] && same(base(path), L"File Explorer.lnk")) { GetWindowsDirectoryW(target, MAX_PATH - 20); lstrcatW(target, L"\\explorer.exe"); }
+    lstrcpyW(key, target[0] ? target : path);
+    if (!target[0] && storeApp(id)) { wsprintfW(key, L"%s%s", APPS, id); id[0] = 0; }
+    // Several pins can share one program, such as web apps in Chrome. Those are told apart by their app ID.
+    int n = lstrlenW(target); bool shared = n > 10 && same(target + n - 10, L"_proxy.exe");
+    if (findKey(key)) { if (!args[0] || !id[0]) return; shared = true; }
+    if (shared) lstrcpyW(key, path); else id[0] = 0;
+    if (findKey(key)) return;
+    if (Item* it = addItem(key, path, true)) lstrcpyW(it->app, id);
+}
+static void pinStore(PCIDLIST_ABSOLUTE list) {  // one entry in Windows' own list
+    IShellItem2* si = 0; wchar_t *path = 0, *id = 0, *target = 0, launch[MAX_PATH];
+    if (FAILED(SHCreateItemFromIDList(list, IID_IShellItem2, (void**)&si))) return;
+    if (SUCCEEDED(si->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path) {
+        int n = lstrlenW(path);
+        if (n > 4 && same(path + n - 4, L".lnk")) pinLink(path);
+        else if (n < MAX_PATH && !haveLaunch(path) && !findKey(path)) addItem(path, path, true);
+    } else if (SUCCEEDED(si->GetString(PKEY_AppUserModel_ID, &id)) && id && lstrlenW(id) < 200) {
+        wsprintfW(launch, L"%s%s", APPS, id);
+        if (FAILED(si->GetString(PKEY_Link_TargetParsingPath, &target))) target = 0;  // set for an ordinary program listed as an app
+        const wchar_t* key = !storeApp(id) && target && target[0] && target[1] == ':' && lstrlenW(target) < MAX_PATH ? target : launch;
+        if (!haveLaunch(launch) && !findKey(key)) addItem(key, launch, true);
+    }
+    CoTaskMemFree(path); CoTaskMemFree(id); CoTaskMemFree(target);
+    si->Release();
+}
+// Takes along what is pinned to the Windows taskbar: first Windows' own list, which has the right order and the Store apps, then any shortcuts it lacks.
 static void importPins() {
     Com com;
-    wchar_t dir[MAX_PATH], path[MAX_PATH], target[MAX_PATH];
+    const wchar_t* reg = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Taskband"; DWORD n = 0;
+    if (!RegGetValueW(HKEY_CURRENT_USER, reg, L"Favorites", RRF_RT_REG_BINARY, 0, 0, &n) && n && n < 1 << 20) {
+        uint8_t* p = (uint8_t*)HeapAlloc(GetProcessHeap(), 0, n); int at = 0, pos = 0;
+        if (p && !RegGetValueW(HKEY_CURRENT_USER, reg, L"Favorites", RRF_RT_REG_BINARY, 0, p, &n)) while (nextPin(p, (int)n, at, pos)) pinStore((PCIDLIST_ABSOLUTE)(p + pos));
+        if (p) HeapFree(GetProcessHeap(), 0, p);
+    }
+    wchar_t dir[MAX_PATH], path[MAX_PATH];
     if (FAILED(SHGetFolderPathW(0, CSIDL_APPDATA, 0, 0, dir))) return;
     const wchar_t* sub = L"\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar\\";
     if (lstrlenW(dir) + lstrlenW(sub) > MAX_PATH - 8) return;
@@ -316,30 +427,23 @@ static void importPins() {
     do {
         if (lstrlenW(dir) + lstrlenW(fd.cFileName) >= MAX_PATH) continue;
         wsprintfW(path, L"%s%s", dir, fd.cFileName);
-        target[0] = 0;
-        IShellLinkW* sl = 0; IPersistFile* pf = 0;
-        if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, 0, CLSCTX_INPROC_SERVER, IID_IShellLinkW, (void**)&sl))) {
-            if (SUCCEEDED(sl->QueryInterface(IID_IPersistFile, (void**)&pf))) {
-                if (SUCCEEDED(pf->Load(path, STGM_READ))) sl->GetPath(target, MAX_PATH, 0, 0);
-                pf->Release();
-            }
-            sl->Release();
-        }
-        if (!target[0] && same(fd.cFileName, L"File Explorer.lnk")) { GetWindowsDirectoryW(target, MAX_PATH - 20); lstrcatW(target, L"\\explorer.exe"); }
-        if (!target[0]) lstrcpyW(target, path);
-        if (!findKey(target)) addItem(target, path, true);
+        pinLink(path);
     } while (FindNextFileW(f, &fd));
     FindClose(f);
 }
 static void loadPins() {
     int n = iniInt(L"festet", L"antall", -1);
-    if (n < 0) { importPins(); savePins(); return; }
     for (int i = 0; i < n && i < MAXI; i++) {
         wchar_t k[16], key[MAX_PATH], la[MAX_PATH];
         wsprintfW(k, L"n%d", i); GetPrivateProfileStringW(L"festet", k, L"", key, MAX_PATH, ini);
         wsprintfW(k, L"s%d", i); GetPrivateProfileStringW(L"festet", k, key, la, MAX_PATH, ini);
-        if (key[0] && !findKey(key)) addItem(key, la, true);
+        if (!key[0] || findKey(key)) continue;
+        Item* it = addItem(key, la, true); if (!it) break;
+        wsprintfW(k, L"a%d", i); GetPrivateProfileStringW(L"festet", k, L"", it->alias, MAX_PATH, ini);
+        wsprintfW(k, L"m%d", i); GetPrivateProfileStringW(L"festet", k, L"", it->app, 128, ini);
     }
+    // First start, or first start after Breeze learned to find Store apps and web apps: add the pins that are missing, once.
+    if (!iniInt(L"tilstand", L"festet2", 0)) { importPins(); savePins(); iniSet(L"tilstand", L"festet2", 1); }
 }
 
 // --- Oppsett av vinduene ----------------------------------------------------
@@ -349,6 +453,7 @@ static Item& entry(int i) { return C(START) ? (i ? items[i - 1] : startItem) : i
 static bool dockVisible() { return !trayShown && !fullscreen; }
 
 static void drawSide(bool roll = false);
+static void drawRim();
 static void layout() {
     HMONITOR m = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO mi = {sizeof mi};
@@ -356,11 +461,12 @@ static void layout() {
     dpi = GetDpiForWindow(hGlass);
     barH = S(BAR);
     APPBARDATA ab = {sizeof ab}; ab.hWnd = hGlass; ab.uEdge = ABE_BOTTOM; ab.rc = mi.rcMonitor;
-    ab.rc.top = ab.rc.bottom - barH;
+    int gap = C(ROUND) ? S(6) : 0;  // with round corners the glass floats a little inside the edges of the screen
+    ab.rc.top = ab.rc.bottom - barH - gap;
     SHAppBarMessage(ABM_QUERYPOS, &ab);
-    ab.rc.top = ab.rc.bottom - barH;
+    ab.rc.top = ab.rc.bottom - barH - gap;
     SHAppBarMessage(ABM_SETPOS, &ab);
-    scrX = ab.rc.left; scrY = ab.rc.top; scrW = ab.rc.right - ab.rc.left; scrH = barH;
+    scrX = ab.rc.left + gap; scrY = ab.rc.top; scrW = ab.rc.right - ab.rc.left - 2 * gap; scrH = barH;
     int src = S((float)C(ICON) * magNow());
     if (src != iconSrc) {
         iconSrc = src < 8 ? 8 : src;
@@ -381,7 +487,7 @@ static void layout() {
         it.X = x;
     }
     winW = (int)ceilf(slotW * n + 2 * margin);
-    winH = barH + (int)ceilf(S(C(ICON)) * (mag - 1)) + S(12);
+    winH = barH + (int)ceilf(S(C(ICON)) * (mag - 1)) + S(12) + (mag > 1 ? S(C(LIFT)) : 0);
     if (!dib || cv.w != winW || cv.h != winH) {
         BITMAPINFO bi = {{sizeof(BITMAPINFOHEADER), winW, -winH, 1, 32, BI_RGB}};
         cv.px = 0;
@@ -393,7 +499,11 @@ static void layout() {
     }
     UINT f = SWP_NOACTIVATE | (dockVisible() ? SWP_SHOWWINDOW : SWP_HIDEWINDOW);
     SetWindowPos(hGlass, HWND_TOPMOST, scrX, scrY, scrW, scrH, f);
+    static int cutW, cutR;
+    int rad = S(C(ROUND));
+    if (rad != cutR || (rad && cutW != scrW)) { cutR = rad; cutW = scrW; SetWindowRgn(hGlass, rad ? CreateRoundRectRgn(0, 0, scrW + 1, scrH + 1, 2 * rad, 2 * rad) : 0, TRUE); }
     applyGlass();
+    drawRim();
     drawSide();
     needDraw = true;
 }
@@ -401,6 +511,20 @@ static void present(HWND w, HDC dc, int x, int y, int cx, int cy) {
     POINT to = {x, y}, from = {0, 0}; SIZE sz = {cx, cy};
     BLENDFUNCTION b = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
     UpdateLayeredWindow(w, 0, &to, &sz, dc, &from, 0, &b, ULW_ALPHA);
+}
+// The light edge around glass with round corners. It also covers the steps in the cut-out shape. Drawn once, then Windows keeps the picture.
+static void drawRim() {
+    if (!C(ROUND)) { ShowWindow(hRim, SW_HIDE); return; }
+    BITMAPINFO bi = {{sizeof(BITMAPINFOHEADER), scrW, -scrH, 1, 32, BI_RGB}}; Canvas c = {0, scrW, scrH};
+    HDC dc = CreateCompatibleDC(0); HBITMAP b = CreateDIBSection(0, &bi, DIB_RGB_COLORS, (void**)&c.px, 0, 0);
+    if (dc && b) {
+        HGDIOBJ o = SelectObject(dc, b);
+        rimRound(c, 0, 0, (float)scrW, (float)scrH, (float)S(C(ROUND)), S(130) / 100.f, 0xffffff, light ? .85f : .42f, light ? .35f : .12f);
+        present(hRim, dc, scrX, scrY, scrW, scrH); SelectObject(dc, o);
+    }
+    if (b) DeleteObject(b);
+    if (dc) DeleteDC(dc);
+    SetWindowPos(hRim, hIcons, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | (dockVisible() ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
 }
 // GDI draws white on black on a surface of its own, and the brightness is used as coverage. edge: where each character starts.
 static bool textCov(HDC dc, const wchar_t* t, int w, int h, UINT fl, const wchar_t* face, int px, uint8_t* out, int* edge = 0) {
@@ -503,8 +627,11 @@ static bool stepRoll(double t) {
 }
 
 // --- Dokk: ett bilde --------------------------------------------------------
+static int hotIcon = -1;
+static int hit(int x);
 static bool stepDock(double t, float dt) {
     int n = entries();
+    hotIcon = inside && !menuOpen ? hit((int)mouseX) : -1;
     static float ctr[MAXI + 1], sc[MAXI + 1], of[MAXI + 1];
     bool on = inside && C(MAGON) && dockVisible();
     float want = on ? 1 : 0;
@@ -523,6 +650,8 @@ static bool stepDock(double t, float dt) {
         float w = it.nw ? act ? 16 : 6 : 0;
         it.W += (w - it.W) * soft; it.A += (act - it.A) * soft;
         if (fabsf(w - it.W) < .05f && fabsf(act - it.A) < .01f) { it.W = w; it.A = act; } else moving = true;
+        float lit = (it.nw ? act ? 1.f : .4f : 0) + (i == hotIcon ? .55f : 0);
+        it.H += (lit - it.H) * soft; if (fabsf(lit - it.H) < .01f) it.H = lit; else moving = true;
         if (it.bounce) { if (t - it.bounce > .7) it.bounce = 0; moving = true; }
     }
     if (!cv.px) return false;
@@ -532,8 +661,12 @@ static bool stepDock(double t, float dt) {
     float bottom = cv.h - (barH - iconA) / 2;
     for (int i = 0; i < n; i++) {
         Item& it = entry(i);
-        float size = iconA * it.S, x = ctr[i] + it.O, up = 0;
-        if (it.bounce) { float q = clampf((float)((t - it.bounce) / .7), 0, 1); up = fabsf(sinf(q * 6.2831853f)) * (1 - q * .75f) * S(10); }
+        float size = iconA * it.S, x = ctr[i] + it.O, up = magNow() > 1 ? clampf((it.S - 1) / (magNow() - 1), 0, 1) * S(C(LIFT)) : 0;
+        if (it.bounce) { float q = clampf((float)((t - it.bounce) / .7), 0, 1); up += fabsf(sinf(q * 6.2831853f)) * (1 - q * .75f) * S(10); }
+        if (it.H > .01f) {  // the plate: open, in front, or under the pointer
+            float w = slotW * fmaxf(1, it.S) - S(4), y = (float)cv.h - barH + S(4);
+            fillRound(cv, x - w / 2, y, x + w / 2, (float)cv.h - S(4), (float)S(6), 0xffffff, (light ? .55f : .19f) * it.H);
+        }
         if (it.bmp && C(REFL)) blitMirror(cv, it.bmp, iconSrc, x - size / 2, bottom + up + 1, size, (barH - iconA) / 2 - 1 - up, C(REFLA) / 100.f);
         if (it.bmp) blit(cv, it.bmp, iconSrc, x - size / 2, bottom - size - up, size);
         if (it.W > .4f) {
@@ -547,7 +680,7 @@ static bool stepDock(double t, float dt) {
 }
 
 // --- Genie: Windows tegner striper av det levende vinduet, uten kopi i minnet --
-static struct { bool on; HWND w, host; HTHUMBNAIL th[STRIPS]; SIZE src; GenieGeo g; float tt, to; bool restored; double t0; bool moved, zoomed; POINT home; int park; bool sent; GenieStrip was[STRIPS]; BYTE op; } G;  // moved: a new window waits below the screen
+static struct { bool on; HWND w, host; HTHUMBNAIL th[STRIPS]; SIZE src; GenieGeo g; float tt, to; bool restored; double t0; bool moved, zoomed; POINT home; int park; bool sent; double calm; GenieStrip was[STRIPS]; BYTE op; } G;  // moved: a new window waits below the screen
 
 static void notFull(HWND h) { SetPropW(h, L"NonRudeHWND", (HANDLE)1); }  // tells Windows this is not a full-screen app
 static void genieHome() {  // put a new window back where it opened, unless the app has moved it itself in the meantime
@@ -572,7 +705,7 @@ static void genieEnd() {
     G.host = 0; G.on = false;
 }
 static void genieDraw() {
-    BYTE op = (BYTE)(genieAlpha(G.tt) * 255);
+    BYTE op = (BYTE)(genieAlpha(G.tt) * 255 * (G.calm ? clampf(1 - (float)(now() - G.calm) / .1f, 0, 1) : 1));
     for (int i = 0; i < STRIPS; i++) {
         GenieStrip s = genieStrip(G.g, i, STRIPS, G.tt), &o = G.was[i];
         if (G.sent && op == G.op && s.l == o.l && s.t == o.t && s.r == o.r && s.b == o.b) continue;  // this strip stands still
@@ -600,6 +733,7 @@ static RECT windowRect(HWND h) {
     if (GetWindowLongW(h, GWL_STYLE) & WS_THICKFRAME) { int b = S(7); r.left += b; r.right -= b; r.bottom -= b; }
     return r;
 }
+static void veilOff(HWND h);
 // Returnerer false hvis effekten ikke kan vises. Da gjør kalleren handlingen direkte.
 static bool genieStart(HWND h, bool rising, Item* fresh = 0) {  // fresh: a window that just opened from this icon
     if ((!C(GENIE) && !fresh) || !dockVisible()) return false;
@@ -633,12 +767,13 @@ static bool genieStart(HWND h, bool rising, Item* fresh = 0) {  // fresh: a wind
         if (MonitorFromRect(&q, MONITOR_DEFAULTTONEAREST) != MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) || !SendMessageTimeoutW(h, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 50, &x)) { genieEnd(); return false; }
         G.home = POINT{o.left, o.top}; G.zoomed = IsZoomed(h); G.moved = true;
         SetWindowPos(h, 0, o.left, G.park, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        veilOff(h);  // out of sight now, so it can be made visible again
     }
     for (auto& t : G.th) if (FAILED(DwmRegisterThumbnail(G.host, h, &t))) { t = 0; genieEnd(); return false; }
     if (FAILED(DwmQueryThumbnailSourceSize(G.th[0], &G.src)) || G.src.cx < 40 || G.src.cy < 40) { genieEnd(); return false; }
     G.g = GenieGeo{(float)r.left - x0, (float)r.top - y0, W, H, dx - x0, dy - y0, neck};
     G.tt = rising ? 1.f : 0.f; G.to = rising ? 0.f : 1.f;
-    G.restored = G.sent = false; G.on = true;
+    G.restored = G.sent = false; G.calm = 0; G.on = true;
     genieDraw();
     SetWindowPos(G.host, hGlass, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     if (!rising && !IsIconic(h)) { DwmFlush(); ShowWindowAsync(h, SW_MINIMIZE); }
@@ -647,7 +782,10 @@ static bool genieStart(HWND h, bool rising, Item* fresh = 0) {  // fresh: a wind
 static void genieStep(double t, float dt) {
     if (!IsWindow(G.w)) { genieEnd(); return; }
     if (G.restored) {  // vent til det ekte vinduet er tegnet før stripene fjernes
-        if ((!IsIconic(G.w) && t - G.t0 > .05) || t - G.t0 > .5) genieEnd();
+        // The strips stay until the app has drawn itself, and then fade away over the real window, so nothing jumps.
+        DWORD_PTR x;
+        if (!G.calm && ((!IsIconic(G.w) && t - G.t0 > .06 && SendMessageTimeoutW(G.w, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 4, &x)) || t - G.t0 > .6)) G.calm = t;
+        if (G.calm) { genieDraw(); if (t - G.calm > .1) genieEnd(); }
         return;
     }
     float q = dt * 1000 / (G.moved ? C(OPENMS) : C(MS));
@@ -684,12 +822,13 @@ static uint32_t dockLook() {  // changes when something in the dock looks differ
 }
 static void rebuild() {
     int before = nItems; uint32_t look = dockLook();
-    for (int i = 0; i < nItems; i++) items[i].nw = 0;
+    for (int i = 0; i < nItems; i++) { items[i].had = items[i].nw; items[i].nw = 0; }
     for (int i = 0; i < nKnown; i++) known[i].seen = false;
     EnumWindows(enumWin, 0);
     for (int i = nKnown - 1; i >= 0; i--) if (!known[i].seen) known[i] = known[--nKnown];
     for (int i = nItems - 1; i >= 0; i--) if (!items[i].nw && !items[i].pinned) removeItem(i), before = -1;
     hFront = GetForegroundWindow();
+    if (hFront && !findWin(hFront)) { HWND o = GetAncestor(hFront, GA_ROOTOWNER); if (o) hFront = o; }  // a dialog counts as its app
     if (before != nItems) layout();
     if (look != dockLook()) needDraw = true;
     previewRefresh(); frontCheck();
@@ -701,10 +840,12 @@ static void keyCombo(WORD vk) {
     k(VK_LWIN, false); if (vk) { k(vk, false); k(vk, true); } k(VK_LWIN, true);
     SendInput(n, in, sizeof(INPUT));
 }
+static int lookAgain;  // how many more times to look: a new window often gets its title, or is shown, a little after Windows tells about it
 static void launch(Item& it) {
-    it.bounce = now();
+    it.bounce = startedT = now(); startedId = it.id;
     needDraw = true;
-    openWatch(it);
+    openWatch(it); lookAgain = 4;
+    SetTimer(hGlass, T_REBUILD, 400, 0);
     static bool com; if (!com) com = SUCCEEDED(CoInitializeEx(0, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE));  // stays, a start may finish later
     wchar_t p[MAX_PATH]; lstrcpyW(p, it.launch);
     ShellExecuteW(0, 0, p, 0, 0, SW_SHOWNORMAL);
@@ -724,7 +865,7 @@ static int hit(int x) {
     return best >= 0 && bd < slotW * entry(best).S * .6f ? best : -1;
 }
 #include "fx.h"
-static void crashFx() { genieHome(); glowOff(); }
+static void crashFx() { genieHome(); veilClear(); glowOff(); }
 static int popup(HMENU m) {
     previewClose(true);
     POINT p; GetCursorPos(&p);
@@ -790,6 +931,7 @@ static void clickItem(int e, bool fresh) {
 static void applyVisible() {
     int s = dockVisible() ? SW_SHOWNA : SW_HIDE;
     ShowWindow(hGlass, s);
+    if (C(ROUND)) ShowWindow(hRim, s);
     drawSide();  // the clock rests while the dock is hidden, so it is set again here
     needDraw = true;
     fxHide();
@@ -887,7 +1029,7 @@ static void changed(int i) {
     else if (i == SPOT || i == SPOTA || i == GLOW || i == GLOWC) applyFront();
     else if (i == PREV) previewClose(false);
     else if (i == OPEN && !C(OPEN)) openStop();
-    else if (i == MAGON || i == MAG || i == ICON || i == START || i == CLOCK || i == RADIUS) layout();
+    else if (i == MAGON || i == MAG || i == ICON || i == START || i == CLOCK || i == RADIUS || i == LIFT || i == ROUND) layout();
     needDraw = true;
 }
 static void uiResult(int r) {
@@ -952,11 +1094,11 @@ static void hover(HWND w, bool& flag, int screenX) {
     if (!flag) { TRACKMOUSEEVENT t = {sizeof t, TME_LEAVE, w}; flag = TrackMouseEvent(&t); }
     mouseX = (float)screenX - (scrX + (scrW - winW) / 2);
     inside = true;
-    if (C(MAGON)) needDraw = true;
+    if (C(MAGON) || hit((int)mouseX) != hotIcon) needDraw = true;
     if (C(EDGE)) fxWake();
     if (w != hSide) previewHover(); else previewLeave();
 }
-static void unhover(bool& flag) { flag = false; if (!pointerInBar()) { inside = false; previewLeave(); if (C(EDGE)) fxWake(); } if (C(MAGON)) needDraw = true; }
+static void unhover(bool& flag) { flag = false; if (!pointerInBar()) { inside = false; previewLeave(); if (C(EDGE)) fxWake(); } needDraw = true; }
 static void readTheme() {
     DWORD v = 0, n = sizeof v;
     RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", L"SystemUsesLightTheme", RRF_RT_REG_DWORD, 0, &v, &n);
@@ -989,10 +1131,15 @@ static LRESULT CALLBACK sideProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(w, m, wp, lp);
 }
 static void queueRebuild(int ms) { SetTimer(hGlass, T_REBUILD, ms, 0); }
+static HWINEVENTHOOK cloakHook;  // Store apps start hidden, and so are windows on other desktops. Windows tells when that changes.
+static void CALLBACK onCloak(HWINEVENTHOOK, DWORD, HWND h, LONG obj, LONG child, DWORD, DWORD) { if (h && obj == OBJID_WINDOW && !child && GetAncestor(h, GA_ROOT) == h) queueRebuild(60); }
 static LRESULT CALLBACK glassProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     if (m == msgShell && msgShell) {
         int c = wp & 0x7fff;
-        if (c == HSHELL_WINDOWCREATED || c == HSHELL_WINDOWDESTROYED || c == HSHELL_WINDOWACTIVATED) queueRebuild(60);
+        bool fresh = lp && !findWin((HWND)lp);
+        if (c == HSHELL_REDRAW) { if (fresh && isAppWindow((HWND)lp)) queueRebuild(60); return 0; }  // a new title matters only for a window that is missing
+        if (c == HSHELL_WINDOWCREATED || (c == HSHELL_WINDOWACTIVATED && fresh)) lookAgain = 3;
+        if (c == HSHELL_WINDOWCREATED || c == HSHELL_WINDOWDESTROYED || c == HSHELL_WINDOWACTIVATED || c == HSHELL_WINDOWREPLACED) queueRebuild(60);
         return 0;
     }
     if (m == msgOpen && msgOpen) { openSettings(); return 0; }
@@ -1010,10 +1157,11 @@ static LRESULT CALLBACK glassProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         if (wp == ABN_POSCHANGED) layout();
         return 0;
     case WM_TIMER:
-        if (wp == T_REBUILD && !menuOpen) { KillTimer(w, wp); rebuild(); }
+        if (wp == T_REBUILD && !menuOpen) { KillTimer(w, wp); rebuild(); if (lookAgain > 0) queueRebuild(lookAgain-- > 2 ? 500 : 1800); }
         if (wp == T_CLOCK) { drawSide(C(ROLL) && !calmSys && dockVisible()); if (C(WALL) && readWallpaper(false)) applyGlass(); }
         if (wp == T_PREV) previewTimer();
         if (wp == T_OPEN) openStop();
+        if (wp == T_GROW) openGrow();
         if (wp == T_WALL) {  // Windows tells about a new wallpaper before the picture is in place, so it is read a few times
             bool now = readWallpaper(true);
             if (now) { applyGlass(); if (C(GLOWC) == 2) applyFront(); }
@@ -1037,7 +1185,7 @@ static LRESULT CALLBACK glassProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     case WM_SWITCH: if (C(SWCH)) switchKey((int)wp); return 0;
     case WM_DISPLAYCHANGE: case WM_DPICHANGED: layout(); fxLook(); frontChanged(); return 0;
     case WM_SETTINGCHANGE:
-        if (lp && same((const wchar_t*)lp, L"ImmersiveColorSet")) { readTheme(); fxLook(); drawSide(); needDraw = true; }
+        if (lp && same((const wchar_t*)lp, L"ImmersiveColorSet")) { readTheme(); fxLook(); drawRim(); drawSide(); needDraw = true; }
         if (wp == SPI_SETDESKWALLPAPER && (C(WALL) || (C(GLOW) && C(GLOWC) == 2))) { wallTries = 0; SetTimer(w, T_WALL, 400, 0); }
         else if (wp == SPI_SETDESKWALLPAPER) wallKnown = false;
         if (wp == SPI_SETCLIENTAREAANIMATION) readCalm();
@@ -1049,6 +1197,7 @@ static LRESULT CALLBACK glassProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         genieEnd();
         fxStop();
         if (minHook) UnhookWinEvent(minHook);
+        if (cloakHook) UnhookWinEvent(cloakHook);
         DeregisterShellHookWindow(w);
         APPBARDATA d = {sizeof d}; d.hWnd = w;
         SHAppBarMessage(ABM_REMOVE, &d);
@@ -1102,7 +1251,8 @@ static int run(HINSTANCE hi, const wchar_t* cmd) {
     hGlass = makeWindow(APP, glassProc, WS_EX_NOREDIRECTIONBITMAP, 0);  // Windows draws the glass, so it needs no picture in memory
     hIcons = makeWindow(APP L"Ikoner", iconProc, WS_EX_LAYERED, hGlass);
     hSide = makeWindow(APP L"Side", sideProc, WS_EX_LAYERED, hGlass);
-    if (!hGlass || !hIcons || !hSide) return 1;
+    hRim = makeWindow(APP L"Kant", DefWindowProcW, WS_EX_LAYERED | WS_EX_TRANSPARENT, hGlass);
+    if (!hGlass || !hIcons || !hSide || !hRim) return 1;
 
     dpi = GetDpiForWindow(hGlass);
     iconSrc = S((float)C(ICON) * magNow());
@@ -1113,6 +1263,7 @@ static int run(HINSTANCE hi, const wchar_t* cmd) {
     msgTaskbar = RegisterWindowMessageW(L"TaskbarCreated");
     msgShell = RegisterWindowMessageW(L"SHELLHOOK");
     RegisterShellHookWindow(hGlass);
+    cloakHook = SetWinEventHook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, 0, onCloak, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     loadPins();
     applyGenie();
     rebuild();
