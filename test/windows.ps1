@@ -149,8 +149,8 @@ Check ($dim -lt $plain * .8) 'Spotlight dims the wallpaper'
 Check ($u -notlike 'Breeze*') 'clicks go through the dimming'
 Click (IconX 1) $barY; $seen = $true; $f = @(); for ($k = 0; $k -lt 60; $k++) { $seen = $seen -and [W]::IsWindowVisible($dock); Start-Sleep -m 15 }; Check $seen 'the dock stays while the window grows'; foreach ($h in Notes) { [W]::PostMessage($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }; Start-Sleep 1
 # One point where the new window will be, and where the window really is, sampled as fast as possible
-Click (IconX 1) $barY; $t0 = Get-Date; $s = ''; $parked = $false; while (((Get-Date) - $t0).TotalMilliseconds -lt 2500) { $s += $(if ((Light (Pixel 300 300)) -gt 225) { 'W' } else { '.' }); if (-not $parked) { foreach ($h in Notes) { if ((Rect $h).t -ge $SH) { $parked = $true } } } }
-Say "point under the new window: $s"; Check ($s -match '^\.+W+$') 'the window appears once, without a blink'; Check $parked 'and grows out of its icon'
+Click (IconX 1) $barY; $t0 = Get-Date; $s = ''; $log = ''; $parked = $false; while (((Get-Date) - $t0).TotalMilliseconds -lt 2500) { $v = Light (Pixel 300 300); $s += $(if ($v -gt 225) { 'W' } else { '.' }); $log += " $([int]((Get-Date) - $t0).TotalMilliseconds):$v/$(@(Notes | ForEach-Object { (Rect $_).t }) -join ',')"; if (-not $parked) { foreach ($h in Notes) { if ((Rect $h).t -ge $SH) { $parked = $true } } } }
+Say "point under the new window: $s"; Say "ms:brightness/window top:$log"; Check ($s -match '^\.+W+$') 'the window appears once, without a blink'; Check $parked 'and grows out of its icon'
 foreach ($h in Notes) { Check (-not ([W]::GetWindowLong($h, -20) -band 0x80000)) 'the window is back to normal afterwards'; [W]::PostMessage($h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }; Start-Sleep 1
 Click (IconX 1) $barY; Burst 'open' 14 10; Start-Sleep 2; Shot 'opened'
 $nw = Notes; Check ($nw.Count -eq 1) 'Notepad opened from the dock'
