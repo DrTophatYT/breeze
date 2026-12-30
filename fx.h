@@ -487,7 +487,9 @@ static void applyFront() {
 // --- Open from the dock -----------------------------------------------------
 // Windows shows a new window before other programs hear about it, so waiting for that always gives a blink. Instead the window is made
 // see-through when it is created, before it is ever shown. Windows that could not be caught in time open the ordinary way, without the effect.
-static HWINEVENTHOOK openHook; static wchar_t openKey[MAX_PATH]; static HWND growWin; static int growTries;
+// A small thread of its own listens, because Breeze itself is often busy starting the app just then. It exists only for a few seconds after a click.
+static HANDLE openThread, openReady; static DWORD openThreadId; static wchar_t openKey[MAX_PATH], openAlias[MAX_PATH]; static HWND growWin; static int growTries;
+static const UINT WM_NEWWIN = WM_APP + 41;
 static HWND veil[8];
 static bool veiled(HWND h) { for (HWND v : veil) if (v == h) return true; return false; }
 static void veilOn(HWND h) {
@@ -509,25 +511,36 @@ static void veilOff(HWND h) {
     }
 }
 static void veilClear() { for (HWND v : veil) if (v) veilOff(v); }
-static void openStop() { if (openHook) UnhookWinEvent(openHook); openHook = 0; growWin = 0; KillTimer(hGlass, T_OPEN); KillTimer(hGlass, T_GROW); veilClear(); }
-static bool opensFrom(HWND h, const wchar_t* key) {  // does the window belong to the icon that was clicked?
+static void openStop() {
+    if (openThread) { PostThreadMessageW(openThreadId, WM_QUIT, 0, 0); WaitForSingleObject(openThread, 500); CloseHandle(openThread); openThread = 0; }
+    growWin = 0; KillTimer(hGlass, T_OPEN); KillTimer(hGlass, T_GROW); veilClear();
+}
+static bool opensFrom(HWND h) {  // does the window belong to the icon that was clicked?
     wchar_t k[MAX_PATH], path[MAX_PATH]; bool frame;
     if (!winKey(h, k, path, &frame) || frame) return false;
-    Item* it = findKey(key);
-    return same(k, key) || (path[0] && it && ((it->alias[0] && same(it->alias, path)) || (same(base(key), L"Update.exe") && inFolderOf(path, key))));
+    return same(k, openKey) || (path[0] && (same(path, openAlias) || (same(base(openKey), L"Update.exe") && inFolderOf(path, openKey))));
 }
-static void CALLBACK onOpen(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG child, DWORD, DWORD) {
-    if (obj != OBJID_WINDOW || child || !h || !openHook) return;
-    if (ev == EVENT_OBJECT_DESTROY) { for (auto& v : veil) if (v == h) v = 0; if (h == growWin) growWin = 0; return; }
+static void CALLBACK onOpen(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG child, DWORD, DWORD) {  // on the listening thread
+    if (obj != OBJID_WINDOW || child || !h) return;
     if (ev == EVENT_OBJECT_CREATE) {
         LONG st = GetWindowLongW(h, GWL_STYLE);
-        if (growWin || G.on || menuOpen || (st & (WS_CHILD | WS_VISIBLE)) || (st & WS_CAPTION) != WS_CAPTION || (GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) || GetWindow(h, GW_OWNER)) return;
-        if (opensFrom(h, openKey)) veilOn(h);
-        return;
-    }
-    if (ev != EVENT_OBJECT_SHOW || !veiled(h)) return;
+        if ((st & (WS_CHILD | WS_VISIBLE)) || (st & WS_CAPTION) != WS_CAPTION || (GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) || GetWindow(h, GW_OWNER)) return;
+        if (opensFrom(h)) veilOn(h);
+    } else if (veiled(h)) PostMessageW(hGlass, WM_NEWWIN, (WPARAM)h, ev);
+}
+static DWORD WINAPI openLoop(void*) {
+    MSG m; PeekMessageW(&m, 0, 0, 0, PM_NOREMOVE);
+    HWINEVENTHOOK k = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, 0, onOpen, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+    SetEvent(openReady);
+    while (k && GetMessageW(&m, 0, 0, 0) > 0) DispatchMessageW(&m);
+    if (k) UnhookWinEvent(k);
+    return 0;
+}
+static void newWindow(HWND h, DWORD ev) {
+    if (!veiled(h)) return;
+    if (ev == EVENT_OBJECT_DESTROY) { for (auto& v : veil) if (v == h) v = 0; if (h == growWin) growWin = 0; return; }
     RECT r;
-    if (growWin || IsIconic(h) || !GetWindowRect(h, &r) || r.right - r.left < 200 || r.bottom - r.top < 120) { veilOff(h); return; }
+    if (growWin || G.on || menuOpen || IsIconic(h) || !GetWindowRect(h, &r) || r.right - r.left < 200 || r.bottom - r.top < 120) { veilOff(h); return; }
     growWin = h; growTries = 0; SetTimer(hGlass, T_GROW, 90, 0);  // long enough for the app to draw something first
 }
 static void openGrow() {
@@ -541,7 +554,12 @@ static void openWatch(Item& it) {
     openStop();
     if (!C(OPEN) || calmSys || !dockVisible()) return;
     lstrcpyW(openKey, it.key);
-    openHook = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, 0, onOpen, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+    lstrcpyW(openAlias, it.alias);
+    if (!openReady) openReady = CreateEventW(0, FALSE, FALSE, 0);
+    openThread = CreateThread(0, 65536, openLoop, 0, STACK_SIZE_PARAM_IS_A_RESERVATION, &openThreadId);
+    if (!openThread) return;
+    SetThreadPriority(openThread, THREAD_PRIORITY_HIGHEST);
+    WaitForSingleObject(openReady, 200);  // listening before the app starts
     SetTimer(hGlass, T_OPEN, 8000, 0);
 }
 

@@ -364,7 +364,7 @@ static bool haveLaunch(const wchar_t* l) { for (int i = 0; i < nItems; i++) if (
 static bool storeApp(const wchar_t* id) { for (; *id; id++) if (*id == '!') return true; return false; }
 static void pinLink(const wchar_t* path) {
     wchar_t target[MAX_PATH] = L"", args[512] = L"", id[128] = L"", key[MAX_PATH + 24];
-    if (lstrlenW(path) >= MAX_PATH || haveLaunch(path)) return;
+    if (lstrlenW(path) >= MAX_PATH || haveLaunch(path) || GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) return;  // Windows' list may name shortcuts that are gone
     IShellLinkW* sl = 0; IPersistFile* pf = 0; IPropertyStore* ps = 0;
     if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, 0, CLSCTX_INPROC_SERVER, IID_IShellLinkW, (void**)&sl))) {
         if (SUCCEEDED(sl->QueryInterface(IID_IPersistFile, (void**)&pf))) {
@@ -396,7 +396,7 @@ static void pinStore(PCIDLIST_ABSOLUTE list) {  // one entry in Windows' own lis
     if (SUCCEEDED(si->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path) {
         int n = lstrlenW(path);
         if (n > 4 && same(path + n - 4, L".lnk")) pinLink(path);
-        else if (n < MAX_PATH && !haveLaunch(path) && !findKey(path)) addItem(path, path, true);
+        else if (n < MAX_PATH && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES && !haveLaunch(path) && !findKey(path)) addItem(path, path, true);
     } else if (SUCCEEDED(si->GetString(PKEY_AppUserModel_ID, &id)) && id && lstrlenW(id) < 200) {
         wsprintfW(launch, L"%s%s", APPS, id);
         if (FAILED(si->GetString(PKEY_Link_TargetParsingPath, &target))) target = 0;  // set for an ordinary program listed as an app
@@ -1182,6 +1182,7 @@ static LRESULT CALLBACK glassProc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
             if (now() - trayT > 3) { KillTimer(w, wp); trayShown = false; hideTray(); applyVisible(); queueRebuild(60); }
         }
         return 0;
+    case WM_NEWWIN: newWindow((HWND)wp, (DWORD)lp); return 0;
     case WM_SWITCH: if (C(SWCH)) switchKey((int)wp); return 0;
     case WM_DISPLAYCHANGE: case WM_DPICHANGED: layout(); fxLook(); frontChanged(); return 0;
     case WM_SETTINGCHANGE:
