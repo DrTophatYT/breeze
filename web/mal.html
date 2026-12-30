@@ -25,28 +25,37 @@ button,textarea{font:inherit;color:inherit}
 .tb svg{position:absolute;left:50%;bottom:11px;width:var(--ic);height:var(--ic);margin-left:calc(var(--ic)/-2);transform-origin:50% 100%;transition:width .28s var(--e),height .28s var(--e),margin .28s var(--e)}
 #bar.live .tb,#bar.live svg{will-change:transform}
 .tb::after{content:"";position:absolute;left:50%;bottom:2px;width:16px;height:3px;margin-left:-8px;border-radius:1.5px;background:#9a9a9a;opacity:0;clip-path:inset(0 8px round 1.5px);transition:clip-path .3s var(--e),opacity .2s,background-color .3s}
+/* the plate: open, in front, or under the pointer. Same strengths as in breeze.cpp */
+.tb::before{content:"";position:absolute;inset:4px 2px;border-radius:6px;background:rgba(255,255,255,var(--lit,0));transition:background-color .22s}
+.tb{--u:.19}.light .tb{--u:.55}
+.tb.run{--lit:calc(.4*var(--u))}.tb.act{--lit:var(--u)}.tb:hover{--lit:calc(.55*var(--u))}.tb.run:hover{--lit:calc(.95*var(--u))}.tb.act:hover{--lit:calc(1.55*var(--u))}
+.stock .tb::before{display:none}
 .tb.run::after{opacity:1;clip-path:inset(0 5px round 1.5px)}
 .tb.act::after{background:var(--run);clip-path:inset(0 0 round 1.5px)}
 #side{position:fixed;right:0;bottom:0;height:48px;z-index:9001;display:flex;color:var(--bar);font:12px/1.33 "Segoe UI",system-ui,sans-serif}
 #side button{border:0;padding:0;background:none;color:inherit}
 #side svg{display:block;margin:auto;fill:none;stroke:currentColor;stroke-width:1.2}
 #side{transition:color .3s}#side button{transition:width .32s var(--e),opacity .22s,visibility .32s;overflow:hidden;white-space:nowrap}
+/* round corners: the glass floats a little inside the screen, with a light edge */
+.round{--gap:6px}.round #glass{inset:auto 6px 6px;border-radius:var(--rnd)}.round #bar,.round #side{bottom:6px}.round #side{right:6px}
+.round #glass::before,.card::before,.card .hl::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.2px;background:linear-gradient(rgba(255,255,255,var(--r1)),rgba(255,255,255,var(--r2)));-webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);pointer-events:none}
+.round #glass{--r1:.42;--r2:.12}.light.round #glass{--r1:.85;--r2:.35}
 #side .off{width:0!important;opacity:0;visibility:hidden}
 #up{width:32px}#quick{width:36px}#clock{width:100px;text-align:right;font-variant-numeric:tabular-nums}#clock span{display:block;width:88px}
 #bar.refl .tb svg{-webkit-box-reflect:below 1px linear-gradient(transparent 62%,rgba(0,0,0,var(--refl)))}
-#edge{position:fixed;left:0;bottom:32px;height:16px;z-index:9002;pointer-events:none;opacity:0;background:radial-gradient(50% 100% at 50% 0,rgba(255,255,255,.22),transparent),linear-gradient(90deg,transparent,#fff,transparent) top/100% 1.5px no-repeat}
+#edge{position:fixed;left:0;bottom:calc(32px + var(--gap,0px));height:16px;z-index:9000;pointer-events:none;opacity:0;background:radial-gradient(50% 100% at 50% 0,rgba(255,255,255,.22),transparent),linear-gradient(90deg,transparent,#fff,transparent) top/100% 1.5px no-repeat}
 .light #edge{background:radial-gradient(50% 100% at 50% 0,rgba(20,119,109,.22),transparent),linear-gradient(90deg,transparent,#14776d,transparent) top/100% 1.5px no-repeat}
 .sheet{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none}
 .w.glow{border-color:var(--glow)}
-.card{position:fixed;z-index:9400;border-radius:9px;border:1px solid rgba(255,255,255,.12);background:rgba(var(--card),.62);-webkit-backdrop-filter:blur(30px) saturate(1.25);backdrop-filter:blur(30px) saturate(1.25);box-shadow:0 12px 40px rgba(0,0,0,.38);transition:left .26s var(--e),top .26s var(--e)}
-.light .card{border-color:rgba(0,0,0,.1)}
-.card .hl{position:absolute;border-radius:9px;background:rgba(255,255,255,.13);opacity:0;transition:left .2s var(--e),top .2s var(--e),width .2s var(--e),height .2s var(--e),opacity .14s}
-.light .card .hl{background:rgba(255,255,255,.55)}
+.card{position:fixed;z-index:9400;border-radius:8px;--r1:.5;--r2:.14;background:linear-gradient(rgba(255,255,255,.11),transparent 50%),rgba(var(--card),.4);-webkit-backdrop-filter:blur(30px) saturate(1.25);backdrop-filter:blur(30px) saturate(1.25);box-shadow:0 12px 40px rgba(0,0,0,.38);transition:left .26s var(--e),top .26s var(--e)}
+.light .card{--r1:.95;--r2:.4;background:linear-gradient(rgba(255,255,255,.3),transparent 50%),rgba(var(--card),.5)}
+.card .hl{position:absolute;border-radius:6px;--r1:.34;--r2:.06;background:rgba(255,255,255,.13);opacity:0;transition:left .2s var(--e),top .2s var(--e),width .2s var(--e),height .2s var(--e),opacity .14s}
+.light .card .hl{--r1:.9;--r2:.4;background:rgba(255,255,255,.5)}
 .card.sw .hl::after{content:"";position:absolute;left:50%;bottom:1px;width:32px;height:2px;margin-left:-16px;border-radius:1px;background:#86dccb}.light .card.sw .hl::after{background:#14776d}
 .card>button{position:absolute;border:0;background:none;padding:0;text-align:left}
 .card .t{display:flex;align-items:center;gap:7px;height:26px;font-size:12px;padding-right:20px}.card .t svg{width:16px;height:16px;flex:none}.card .t span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.card .v{position:relative;overflow:hidden;border-radius:3px}.card .v .w{display:flex!important;visibility:visible!important;left:0!important;top:0!important;transform-origin:0 0;box-shadow:none;pointer-events:none}
-.card .c{position:absolute;right:0;top:4px;width:18px;height:18px;border-radius:4px;display:grid;place-items:center;opacity:0}.card>button:hover .c{opacity:1}.card .c:hover{background:#c42b1c;color:#fff}.card .c svg{width:9px;height:9px;stroke:currentColor;fill:none}
+.card .v{position:relative;overflow:hidden;border-radius:3px;box-shadow:0 0 0 1px rgba(255,255,255,.2)}.light .card .v{box-shadow:0 0 0 1px rgba(0,0,0,.13)}.card .v .w{display:flex!important;visibility:visible!important;left:0!important;top:0!important;transform-origin:0 0;box-shadow:none;pointer-events:none}
+.card .c{position:absolute;right:0;top:4px;width:18px;height:18px;border-radius:9px;background:rgba(255,255,255,.2);display:grid;place-items:center;opacity:0}.card>button:hover .c{opacity:1}.card .c:hover{background:#c42b1c;color:#fff}.light .card .c{background:rgba(0,0,0,.1)}.card .c svg{width:7px;height:7px;stroke:currentColor;fill:none}
 #clock .r{position:relative;display:inline-block;width:auto;white-space:pre}#clock .r i{position:absolute;right:0;top:0;font-style:normal}
 /* Windows sin egen linje */
 .stock #glass{background:rgba(28,28,28,.86)!important;-webkit-backdrop-filter:blur(40px)!important;backdrop-filter:blur(40px)!important;border-top:1px solid rgba(255,255,255,.12)}
@@ -106,7 +115,7 @@ const texts=[],dec=(p,n)=>String.fromCodePoint(...new Uint32Array(B.memory.buffe
 const bin=Uint8Array.from(atob('@@WASM@@'),c=>c.charCodeAt(0));
 const B=(await WebAssembly.instantiate(bin,{env:{text:(p,n,...a)=>texts.push([dec(p,n),...a])}})).instance.exports;
 B._initialize();
-const [MAGON,MAG,RADIUS,SPACE,LERP,FADE,CURVE,GENIE,MS,ICON,GLASS,TINT,START,CLOCK,PREV,PREVSZ,PREVMS,WALL,WALLA,EDGE,EDGEW,EDGEA,REFL,REFLA,ROLL,ROLLMS,SPOT,SPOTA,SPOTMS,GLOW,GLOWC,OPEN,OPENMS,SWCH,SWCHSZ]=Array(35).keys(),NONE=-1,REDRAW=1000,AUTO=1001,ALL=1002,CLOSE=1003,C=B.get;
+const [MAGON,MAG,RADIUS,SPACE,LERP,FADE,CURVE,GENIE,MS,ICON,GLASS,TINT,START,CLOCK,PREV,PREVSZ,PREVMS,WALL,WALLA,EDGE,EDGEW,EDGEA,REFL,REFLA,ROLL,ROLLMS,SPOT,SPOTA,SPOTMS,GLOW,GLOWC,OPEN,OPENMS,SWCH,SWCHSZ,LIFT,ROUND]=Array(37).keys(),NONE=-1,REDRAW=1000,AUTO=1001,ALL=1002,CLOSE=1003,C=B.get;
 const KEY='breeze2',st={light:false,wall:0,auto:0,run:true,tray:false};
 try{const v=JSON.parse(localStorage.getItem(KEY)||'{}');(v.cfg||[]).forEach((x,i)=>i<B.count()&&Number.isInteger(x)&&B.set(i,x));st.light=!!v.light;st.wall=(v.wall|0)%3;st.auto=v.auto?1:0}catch{}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({cfg:Array.from({length:B.count()},(_,i)=>C(i)),light:st.light,wall:st.wall,auto:st.auto}))}catch{}};
@@ -198,7 +207,7 @@ async function genie(a,rising,time=C(MS)){
  if(a.G){a.G.to=rising?0:1;return}
  const w=a.el,G=a.G={to:rising?0:1,tt:rising?1:0};if(rising)w.style.visibility='hidden';
  try{G.img=await snapshot(a)}catch{a.G=null;w.style.visibility='';if(!rising)w.classList.remove('open');return}
- const d=dpr(),r=a.btn.getBoundingClientRect(),W=w.offsetWidth,H=w.offsetHeight,L=w.offsetLeft,T=w.offsetTop,n=Math.min(60,Math.max(12,W*.03)),mx=r.left+r.width/2,by=innerHeight-48;
+ const d=dpr(),r=a.btn.getBoundingClientRect(),W=w.offsetWidth,H=w.offsetHeight,L=w.offsetLeft,T=w.offsetTop,n=Math.min(60,Math.max(12,W*.03)),mx=r.left+r.width/2,by=innerHeight-DK();
  const x0=Math.floor(Math.min(L,mx-n)),x1=Math.ceil(Math.max(L+W,mx+n)),y0=Math.min(T,by),y1=Math.max(T+H,by),cv=G.cv=document.createElement('canvas');
  cv.width=(x1-x0)*d;cv.height=(y1-y0)*d;cv.style.cssText=`position:fixed;left:${x0}px;top:${y0}px;width:${x1-x0}px;height:${y1-y0}px;pointer-events:none;z-index:8999`;
  G.g2=cv.getContext('2d');G.geo=[(L-x0)*d,(T-y0)*d,W*d,H*d,(mx-x0)*d,(by-y0)*d,n*d];strips(G);$('#desk').append(cv);w.style.visibility='hidden';
@@ -207,6 +216,7 @@ async function genie(a,rising,time=C(MS)){
   if(G.to)w.classList.remove('open');w.style.visibility='';cv.remove();free(cv);free(G.img);a.G=null};requestAnimationFrame(step)}
 
 // --- Dokken ---
+const DK=()=>48+(on()&&C(ROUND)?6:0);   // how much of the screen the dock takes
 const D={x:0,in:false,k:0,raf:0,last:0};let list=[],slot=46;
 function dockList(){const bar=$('#bar'),mod=on(),old=list;list=[...(mod&&!C(START)?[]:[sb]),...apps.filter(a=>a.pin||a.state).map(a=>a.btn)];
  for(const b of old)if(!list.includes(b))b.X=b.S=b.O=0;
@@ -218,7 +228,7 @@ function frame(t){const dt=Math.max(0,Math.min(50,t-D.last)),mod=on(),go=D.in&&m
  const left=(innerWidth-slot*n)/2;let f=new Float32Array(B.memory.buffer,B.buf(),300);for(let i=0;i<n;i++)f[i]=left+slot*(i+.5);
  B.dock(n,slot,D.x,D.k);f=new Float32Array(B.memory.buffer,B.buf(),300);const al=1-Math.exp(-C(LERP)*dt/1000);
  list.forEach((b,i)=>{const s=f[100+i],o=f[200+i];b.S+=(s-b.S)*al;b.O+=(o-b.O)*al;if(Math.abs(s-b.S)<.001&&Math.abs(o-b.O)<.05){b.S=s;b.O=o}else moving=true;
-  let y=0;if(b.up){const q=(t-b.up)/700;if(q>1)b.up=0;else y=Math.abs(Math.sin(Math.max(0,q)*2*Math.PI))*(1-Math.max(0,q)*.75)*10;moving=true}
+  let y=C(MAGON)&&C(MAG)>100?C(LIFT)*Math.min(1,Math.max(0,(b.S-1)/(C(MAG)/100-1))):0;if(b.up){const q=(t-b.up)/700;if(q>1)b.up=0;else y+=Math.abs(Math.sin(Math.max(0,q)*2*Math.PI))*(1-Math.max(0,q)*.75)*10;moving=true}
   const v=b.firstElementChild;if(!mod&&!moving&&b.S===1){b.style.transform=v.style.transform='';return}
   b.style.transform=b.O?`translateX(${b.O}px)`:'';v.style.transform=b.S===1&&!y?'':`translateY(${-y}px) scale(${b.S})`});
  D.raf=moving?requestAnimationFrame(frame):0;if(!moving)$('#bar').classList.remove('live')}
@@ -235,7 +245,7 @@ async function wallColor(i){if(wallCol[i]!==undefined)return;wallCol[i]=0x808080
 const E={x:0,a:0,raf:0,last:0};
 function edgeFrame(t){const dt=Math.max(0,Math.min(.05,(t-E.last)/1000)),to=D.in&&fx(EDGE)?C(EDGEA)/100:0,w=C(EDGEW),q=v=>calm.matches?1:1-Math.exp(-v*dt),s=$('#edge').style;E.last=t;
  if(E.a<=0&&to>0)E.x=D.x;E.a+=(to-E.a)*q(to?14:8);E.x+=(D.x-E.x)*q(20);if(Math.abs(to-E.a)<.004)E.a=to;if(Math.abs(D.x-E.x)<.3)E.x=D.x;
- s.width=w+'px';s.opacity=E.a;s.transform=`translateX(${E.x-w/2}px)`;E.raf=E.a!==to||(E.a>0&&E.x!==D.x)?requestAnimationFrame(edgeFrame):0}
+ {const g=C(ROUND)?6+C(ROUND)*.75:0,l=E.x-w/2;s.clipPath=`inset(0 ${Math.max(0,l+w-innerWidth+g)}px 0 ${Math.max(0,g-l)}px)`}s.width=w+'px';s.opacity=E.a;s.transform=`translateX(${E.x-w/2}px)`;E.raf=E.a!==to||(E.a>0&&E.x!==D.x)?requestAnimationFrame(edgeFrame):0}
 function edgeWake(){if(!E.raf&&(C(EDGE)||E.a>0)){E.last=performance.now();E.raf=requestAnimationFrame(edgeFrame)}}
 // Spotlight and Window glow follow the front window
 const sheets=[0,1].map(()=>{const d=document.createElement('div');d.className='sheet';$('#desk').prepend(d);return d});let lit=null,sheet=0;
@@ -264,8 +274,8 @@ const pv={sw:false},sw={sw:true};let mute=null;
 pv.pick=i=>{const w=pv.wins[i];cardClose(pv);w.go()};
 function pvHover(a){if(a!==mute)mute=null;if(!fx(PREV)||a===mute||!a.state||menuEl||sw.el)return pvLeave();clearTimeout(pv.timer);if(pv.el&&!pv.out&&pv.wins[0].a===a)return;pv.timer=setTimeout(()=>pvOpen(a),pv.el&&!pv.out?40:C(PREVMS))}
 function pvLeave(){mute=null;clearTimeout(pv.timer);if(pv.el&&!pv.out)pv.timer=setTimeout(()=>{if(!pv.el?.matches(':hover'))cardClose(pv)},220)}
-function pvOpen(a){if(!a.state||!fx(PREV))return;const g=cardOpen(pv,[winOf(a)],C(PREVSZ),innerWidth-24,C(PREVSZ)*.62+55),i=list.indexOf(a.btn),cx=innerWidth/2+slot*(i+.5-list.length/2),up=Math.max(0,C(ICON)*(C(MAGON)?C(MAG)/100:1)+(48-C(ICON))/2-48);
- pv.el.onpointerenter=()=>clearTimeout(pv.timer);pv.el.onpointerleave=()=>{cardSel(pv,-1);pvLeave()};cardShow(pv,Math.max(12,Math.min(innerWidth-12-pv.W,cx-pv.W/2)),innerHeight-48-pv.H-10-up,12,g)}
+function pvOpen(a){if(!a.state||!fx(PREV))return;const g=cardOpen(pv,[winOf(a)],C(PREVSZ),innerWidth-24,C(PREVSZ)*.62+55),i=list.indexOf(a.btn),cx=innerWidth/2+slot*(i+.5-list.length/2),up=Math.max(0,C(ICON)*(C(MAGON)?C(MAG)/100:1)+(C(MAGON)?C(LIFT):0)+(48-C(ICON))/2-48);
+ pv.el.onpointerenter=()=>clearTimeout(pv.timer);pv.el.onpointerleave=()=>{cardSel(pv,-1);pvLeave()};cardShow(pv,Math.max(12,Math.min(innerWidth-12-pv.W,cx-pv.W/2)),innerHeight-DK()-pv.H-10-up,12,g)}
 // Alt+Tab. Windows keeps that key for itself in a browser, so the desktop menu can open it too.
 sw.pick=i=>{const w=sw.wins[i];cardClose(sw);w?.go()};
 function swOpen(step,stay){const wins=[...apps.filter(a=>a.state).map(winOf),...(bz.w?[{el:bz.w,t:'Breeze',icon:I.breeze,go:bzOpen}]:[])].sort((p,q)=>q.el.style.zIndex-p.el.style.zIndex);if(!wins.length)return;
@@ -275,7 +285,7 @@ addEventListener('keydown',e=>{const up=sw.el&&!sw.out,step=e.key==='Tab'?(e.shi
  if(!step||!(up||(e.altKey&&fx(SWCH))))return;e.preventDefault();e.stopPropagation();up?cardSel(sw,(sw.sel+step+sw.wins.length)%sw.wins.length):swOpen(step,false)},true);
 addEventListener('keyup',e=>{if(e.key==='Alt'&&sw.el&&!sw.out&&!sw.stay)sw.pick(sw.sel)},true);addEventListener('blur',()=>{if(!sw.stay)cardClose(sw)});
 addEventListener('pointerdown',e=>{if(sw.el&&!sw.out&&!sw.el.contains(e.target))cardClose(sw)},true);
-function apply(){const mod=on(),c=document.body.classList;c.toggle('light',st.light);c.toggle('stock',!mod);B.theme(st.light?1:0);
+function apply(){const mod=on(),c=document.body.classList;c.toggle('light',st.light);c.toggle('stock',!mod);c.toggle('round',mod&&!!C(ROUND));document.documentElement.style.setProperty('--rnd',C(ROUND)+'px');B.theme(st.light?1:0);
  $$('#wall svg').forEach((e,i)=>e.classList.toggle('on',i===st.wall));
  const m=C(GLASS),g=$('#glass').style,bl=['blur(30px) saturate(1.25)','blur(8px)','none','none'][m];
 
@@ -306,7 +316,7 @@ addEventListener('pointerdown',e=>{if(menuEl&&!menuEl.contains(e.target))closeMe
 addEventListener('keydown',e=>{if(e.key==='Escape'){closeMenu();startMenu(false)}if(menuEl&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();const b=$$('button',menuEl),i=b.indexOf(document.activeElement);b[(i+(e.key==='ArrowDown'?1:b.length-1))%b.length].focus()}});
 sb.onclick=()=>startMenu(!$('#start').classList.contains('on'));
 $('#up').onclick=showTray;$('#icon').innerHTML=I.breeze+'Breeze';$('#icon').onclick=startBreeze;
-function bzPlace(){const w=bz.w;if(w){w.style.left=Math.max(0,(innerWidth-w.offsetWidth)/2)+'px';w.style.top=Math.max(0,innerHeight-48-24-w.offsetHeight)+'px'}}
+function bzPlace(){const w=bz.w;if(w){w.style.left=Math.max(0,(innerWidth-w.offsetWidth)/2)+'px';w.style.top=Math.max(0,innerHeight-DK()-24-w.offsetHeight)+'px'}}
 addEventListener('resize',()=>{dockList();bzSize();bzPlace()});addEventListener('pagehide',save);
 let clockT,shown='';function tick(){clearTimeout(clockT);if(document.hidden)return;const d=new Date(),t=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),was=shown,all=was.length!==t.length,go=fx(ROLL)&&was&&was!==t&&!calm.matches;shown=t;
  $('#clock').innerHTML='<span>'+[...t].map((c,i)=>`<b class="r" style="font-weight:inherit">${c}</b>`).join('')+'</span><span>'+d.toLocaleDateString([],{day:'2-digit',month:'2-digit',year:'numeric'})+'</span>';clockT=setTimeout(tick,60050-d%60000);
